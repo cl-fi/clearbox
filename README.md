@@ -135,8 +135,25 @@ cp .env.example .env
 
 Fill in:
 ```
+SUI_PRIVATE_KEY=your-base64-encoded-sui-private-key
 PACKAGE_ID=0x-from-deploy-script
 ```
+
+**`SUI_PRIVATE_KEY`** — This is the backend server's Sui private key, used **only** for submitting judging results on-chain (`submit_result`). The Move contract verifies the judging service's Ed25519 signature before accepting results, and the backend is the transaction sender. This key is **not** used for creating competitions or updating status — those are signed by the organizer's own wallet in the browser.
+
+To export your private key:
+
+```bash
+# List your addresses
+sui client addresses
+
+# Export the private key (base64-encoded)
+sui keytool export --key-identity <your-address> --json
+```
+
+Copy the `key` field (the base64 string starting with `suiprivkey...`) into `SUI_PRIVATE_KEY`.
+
+Make sure this address has testnet SUI for gas fees (`sui client faucet`).
 
 Note: `GEMINI_API_KEY` is no longer needed in the server `.env` — organizers provide their own API key through the UI when they trigger judging.
 
