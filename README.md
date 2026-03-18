@@ -15,17 +15,19 @@ ClearBox makes AI judging **verifiable**. Every score is cryptographically signe
 ## How It Works
 
 ```
-  Organizer                    ClearBox                         Sui Testnet
-  ─────────                    ────────                         ───────────
+  Organizer (Sui Wallet)       ClearBox                         Sui Testnet
+  ────────────────────         ────────                         ───────────
       │                            │                                 │
-      │  Define criteria + repos   │                                 │
+      │  Connect wallet            │                                 │
+      │  Define criteria + model   │                                 │
+      │  Sign create_competition   │                                 │
+      │ ───────────────────────────────────────────────────────────► │
+      │                            │                                 │
+      │  Add repos + Gemini key    │                                 │
       │ ─────────────────────────► │                                 │
-      │                            │  Create competition on-chain    │
-      │                            │ ──────────────────────────────► │
-      │                            │                                 │
       │                            │  ┌─────────────────────────┐    │
-      │                            │  │   Isolated Judging TEE  │    │
-      │                            │  │                         │    │
+      │  Sign update_status(1)     │  │   Isolated Judging TEE  │    │
+      │ ───────────────────────────│──│──────────────────────► │    │
       │                            │  │  1. Fetch README        │    │
       │                            │  │  2. Score with Gemini   │    │
       │                            │  │  3. Sign with Ed25519   │    │
@@ -34,8 +36,15 @@ ClearBox makes AI judging **verifiable**. Every score is cryptographically signe
       │                            │  Submit signed scores on-chain  │
       │                            │ ──────────────────────────────► │
       │                            │       (signature verified       │
-      │                            │        by Move contract)        │
+      │  Sign update_status(2)     │        by Move contract)        │
+      │ ───────────────────────────────────────────────────────────► │
       │                            │                                 │
+  Participant (no wallet)      │                                 │
+  ───────────────────────      │                                 │
+      │  Browse competitions       │                                 │
+      │  View scores + verify      │                                 │
+      │ ─────────────────────────► │  Read on-chain data             │
+      │                            │ ──────────────────────────────► │
 ```
 
 **What gets verified on-chain:**
@@ -59,31 +68,36 @@ For this demo, we implement the **same verification pattern** with a simulated T
 ## Architecture
 
 ```
-┌─────────────────┐      ┌──────────────────────┐      ┌─────────────────┐
-│   React SPA     │◄────►│   Web Backend (API)   │─────►│  Sui Testnet    │
-│   Tailwind CSS  │      │   Express/TypeScript   │      │  Move Contracts │
-└─────────────────┘      └──────────┬─────────────┘      └─────────────────┘
-                                    │
-                                    ▼
-                          ┌──────────────────────┐
-                          │   Judging Service     │
-                          │   (Simulated TEE)     │
-                          │                       │
-                          │  Ephemeral Ed25519    │
-                          │  keypair (in-memory)  │
-                          │  ────────────────     │
-                          │  Fetches README       │
-                          │  Calls Gemini API     │
-                          │  Signs every result   │
-                          └──────────────────────┘
+┌─────────────────────┐      ┌──────────────────────┐      ┌─────────────────┐
+│   React SPA         │◄────►│   Web Backend (API)   │─────►│  Sui Testnet    │
+│   Tailwind CSS      │      │   Express/TypeScript   │      │  Move Contracts │
+│   @mysten/dapp-kit  │──────│──────────────────────────────►│                 │
+│   (wallet signing)  │      └──────────┬─────────────┘      └─────────────────┘
+└─────────────────────┘                 │
+                                        ▼
+                              ┌──────────────────────┐
+                              │   Judging Service     │
+                              │   (Simulated TEE)     │
+                              │                       │
+                              │  Ephemeral Ed25519    │
+                              │  keypair (in-memory)  │
+                              │  ────────────────     │
+                              │  Fetches README       │
+                              │  Calls Gemini API     │
+                              │  Signs every result   │
+                              └──────────────────────┘
 ```
+
+**Two views:**
+- **Organizer** — connects Sui wallet, creates competitions on-chain, adds repos, provides their own Gemini API key, triggers judging
+- **Participant** — browses competitions and verifies scores publicly (no wallet needed)
 
 | Component | Tech |
 |-----------|------|
 | Smart Contracts | Sui Move 2024 |
 | Judging Service | TypeScript, Express, `@noble/ed25519`, Gemini API |
 | Web Backend | TypeScript, Express, `@mysten/sui` SDK |
-| Frontend | React, Vite, Tailwind CSS |
+| Frontend | React, Vite, Tailwind CSS, `@mysten/dapp-kit` |
 | Monorepo | pnpm workspaces |
 
 ---
@@ -96,7 +110,8 @@ For this demo, we implement the **same verification pattern** with a simulated T
 - [pnpm](https://pnpm.io/) 8+
 - [Sui CLI](https://docs.sui.io/guides/developer/getting-started/sui-install)
 - A Sui Testnet wallet with SUI (use `sui client faucet`)
-- A [Gemini API key](https://aistudio.google.com/apikey)
+- A Sui wallet browser extension (e.g., [Sui Wallet](https://suiwallet.com/))
+- A [Gemini API key](https://aistudio.google.com/apikey) (entered per session, not stored)
 
 ### 1. Install dependencies
 
@@ -120,10 +135,11 @@ cp .env.example .env
 
 Fill in:
 ```
-GEMINI_API_KEY=your-gemini-api-key
 SUI_PRIVATE_KEY=your-base64-encoded-sui-private-key
 PACKAGE_ID=0x-from-deploy-script
 ```
+
+Note: `GEMINI_API_KEY` is no longer needed in the server `.env` — organizers provide their own API key through the UI when they trigger judging.
 
 ### 4. Run
 
@@ -138,11 +154,22 @@ This starts all three services in parallel:
 
 ### 5. Try it
 
+**As an organizer:**
 1. Open http://localhost:5173
-2. Click **Create Competition**
-3. Enter a name, judging criteria, and a few GitHub repo URLs
-4. Click **Create & Start Judging**
-5. View the scores and click **Verify on Chain** to see the on-chain attestation
+2. Click **I'm an Organizer**
+3. Connect your Sui wallet
+4. Click **+ New Competition**, enter a name, judging criteria, and select a model
+5. Click **Create Competition** (signs a transaction with your wallet)
+6. Add GitHub repository URLs on the manage page
+7. Enter your Gemini API key and click **Start Judging** (signs status update transactions)
+8. View the scores once judging completes
+
+**As a participant:**
+1. Open http://localhost:5173
+2. Click **I'm a Participant**
+3. Browse all competitions with organizer addresses and status
+4. Click a completed competition to view scores
+5. Click **Verify on Chain** to inspect the on-chain attestation
 
 ---
 
@@ -158,17 +185,22 @@ clearbox/
 │   └── src/
 │       ├── crypto.ts              # Ed25519 keypair, signing, payload hashing
 │       ├── github.ts              # GitHub API README fetcher
-│       ├── gemini.ts              # Gemini API scoring
+│       ├── gemini.ts              # Gemini API scoring (accepts API key per request)
 │       └── index.ts               # Express server
 ├── backend/             # API server — orchestration + Sui interaction
 │   └── src/
 │       ├── store.ts               # In-memory competition store
-│       ├── sui.ts                 # Sui transaction building
-│       └── index.ts               # Express server
-├── frontend/            # React SPA
+│       ├── sui.ts                 # Sui transaction building (submit_result only)
+│       └── index.ts               # Express server (registration, repos, judging)
+├── frontend/            # React SPA with wallet integration
 │   └── src/
-│       ├── pages/                 # Home, Create, Results
-│       └── components/            # ScoreCard, VerifyPanel, etc.
+│       ├── layouts/               # OrganizerLayout, ParticipantLayout
+│       ├── pages/                 # LandingPage, OrganizerDashboard, CreateCompetition,
+│       │                          # ManageCompetition, CompetitionDirectory, CompetitionResults
+│       ├── components/            # ScoreCard, VerifyPanel, WalletGuard, CompetitionCard
+│       ├── providers.tsx          # dapp-kit + React Query provider stack
+│       ├── config.ts              # Shared constants (PACKAGE_ID)
+│       └── api.ts                 # API client + TypeScript interfaces
 └── scripts/
     └── deploy.sh                  # One-click contract deployment
 ```
