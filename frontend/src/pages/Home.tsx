@@ -33,7 +33,7 @@ export default function Home() {
       ) : (
         <div className="space-y-4">
           {competitions.map((c) => (
-            <CompetitionCard key={c.id} comp={c} />
+            <CompetitionCard key={c.id} comp={c} linkPrefix="/participant/competition" showCreator />
           ))}
         </div>
       )}
