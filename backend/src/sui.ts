@@ -127,4 +127,68 @@ export async function updateStatusOnChain(
   return result.digest;
 }
 
+const STATUS_MAP: Record<number, 'created' | 'judging' | 'completed'> = {
+  0: 'created',
+  1: 'judging',
+  2: 'completed',
+};
+
+export interface OnChainCompetition {
+  suiObjectId: string;
+  name: string;
+  promptHash: string;
+  model: string;
+  enclavePubkey: string;
+  status: 'created' | 'judging' | 'completed';
+  creator: string;
+}
+
+export async function fetchCompetitionsFromChain(): Promise<OnChainCompetition[]> {
+  if (!packageId) return [];
+
+  // 1. Query CompetitionCreated events to discover all competition IDs
+  const events = await client.queryEvents({
+    query: { MoveEventType: `${packageId}::clearbox::CompetitionCreated` },
+    limit: 50,
+    order: 'descending',
+  });
+
+  if (events.data.length === 0) return [];
+
+  const competitionIds = events.data.map((e) => {
+    const parsed = e.parsedJson as { competition_id: string };
+    return parsed.competition_id;
+  });
+
+  // 2. Fetch full object data for each competition
+  const objects = await client.multiGetObjects({
+    ids: competitionIds,
+    options: { showContent: true },
+  });
+
+  const competitions: OnChainCompetition[] = [];
+  for (const obj of objects) {
+    if (!obj.data?.content || obj.data.content.dataType !== 'moveObject') continue;
+    const fields = obj.data.content.fields as Record<string, unknown>;
+
+    const promptHashBytes = fields.prompt_hash as number[];
+    const promptHash = Buffer.from(promptHashBytes).toString('hex');
+
+    const enclavePubkeyBytes = fields.enclave_pubkey as number[];
+    const enclavePubkey = Buffer.from(enclavePubkeyBytes).toString('hex');
+
+    competitions.push({
+      suiObjectId: obj.data.objectId,
+      name: fields.name as string,
+      promptHash,
+      model: fields.model as string,
+      enclavePubkey,
+      status: STATUS_MAP[fields.status as number] ?? 'created',
+      creator: fields.creator as string,
+    });
+  }
+
+  return competitions;
+}
+
 export { client };

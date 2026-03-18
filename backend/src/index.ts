@@ -10,6 +10,7 @@ import type { SubmissionData } from './store.js';
 import {
   initSui,
   submitResultOnChain,
+  fetchCompetitionsFromChain,
 } from './sui.js';
 
 const app = express();
@@ -64,16 +65,74 @@ app.post('/api/competitions', async (req, res) => {
   }
 });
 
-app.get('/api/competitions', (_req, res) => {
-  const all = listCompetitions().map((c) => ({
-    id: c.suiObjectId, name: c.name, model: c.model, status: c.status,
-    repoCount: c.repos.length, creator: c.creator,
-  }));
-  res.json(all);
+app.get('/api/competitions', async (_req, res) => {
+  try {
+    // Merge in-memory store with on-chain data
+    const inMemory = listCompetitions();
+    const inMemoryIds = new Set(inMemory.map((c) => c.suiObjectId));
+
+    const onChain = await fetchCompetitionsFromChain();
+
+    // Add on-chain competitions not already in memory
+    for (const oc of onChain) {
+      if (!inMemoryIds.has(oc.suiObjectId)) {
+        setCompetition(oc.suiObjectId, {
+          suiObjectId: oc.suiObjectId,
+          name: oc.name,
+          prompt: '',
+          promptHash: oc.promptHash,
+          model: oc.model,
+          repos: [],
+          status: oc.status,
+          enclavePubkey: oc.enclavePubkey,
+          creator: oc.creator,
+          results: [],
+          txDigests: [],
+        });
+      }
+    }
+
+    const all = listCompetitions().map((c) => ({
+      id: c.suiObjectId, name: c.name, model: c.model, status: c.status,
+      repoCount: c.repos.length, creator: c.creator,
+    }));
+    res.json(all);
+  } catch (err) {
+    console.error('List competitions error:', err);
+    // Fallback to in-memory only
+    const all = listCompetitions().map((c) => ({
+      id: c.suiObjectId, name: c.name, model: c.model, status: c.status,
+      repoCount: c.repos.length, creator: c.creator,
+    }));
+    res.json(all);
+  }
 });
 
-app.get('/api/competitions/:id', (req, res) => {
-  const comp = getCompetition(req.params.id);
+app.get('/api/competitions/:id', async (req, res) => {
+  let comp = getCompetition(req.params.id);
+  if (!comp) {
+    // Try fetching from chain
+    try {
+      const onChain = await fetchCompetitionsFromChain();
+      const found = onChain.find((c) => c.suiObjectId === req.params.id);
+      if (found) {
+        setCompetition(found.suiObjectId, {
+          suiObjectId: found.suiObjectId,
+          name: found.name,
+          prompt: '',
+          promptHash: found.promptHash,
+          model: found.model,
+          repos: [],
+          status: found.status,
+          enclavePubkey: found.enclavePubkey,
+          creator: found.creator,
+          results: [],
+          txDigests: [],
+        });
+        comp = getCompetition(req.params.id)!;
+      }
+    } catch { /* fall through to 404 */ }
+  }
   if (!comp) { res.status(404).json({ error: 'Competition not found' }); return; }
   res.json(comp);
 });
@@ -106,6 +165,10 @@ app.post('/api/competitions/:id/judge', async (req, res) => {
 
     const { apiKey, model } = req.body as { apiKey: string; model: string };
     if (!apiKey) { res.status(400).json({ error: 'apiKey is required' }); return; }
+    if (!SUI_PRIVATE_KEY || !PACKAGE_ID) {
+      res.status(500).json({ error: 'Server missing SUI_PRIVATE_KEY or PACKAGE_ID — cannot submit results on-chain' });
+      return;
+    }
 
     updateCompetition(comp.suiObjectId, { status: 'judging' });
 
@@ -153,8 +216,24 @@ app.post('/api/competitions/:id/judge', async (req, res) => {
   }
 });
 
-app.get('/api/competitions/:id/verify', (req, res) => {
-  const comp = getCompetition(req.params.id);
+app.get('/api/competitions/:id/verify', async (req, res) => {
+  let comp = getCompetition(req.params.id);
+  if (!comp) {
+    // Try recovering from chain
+    try {
+      const onChain = await fetchCompetitionsFromChain();
+      const found = onChain.find((c) => c.suiObjectId === req.params.id);
+      if (found) {
+        setCompetition(found.suiObjectId, {
+          suiObjectId: found.suiObjectId, name: found.name, prompt: '',
+          promptHash: found.promptHash, model: found.model, repos: [],
+          status: found.status, enclavePubkey: found.enclavePubkey,
+          creator: found.creator, results: [], txDigests: [],
+        });
+        comp = getCompetition(req.params.id)!;
+      }
+    } catch { /* fall through to 404 */ }
+  }
   if (!comp) { res.status(404).json({ error: 'Competition not found' }); return; }
   res.json({
     competitionId: comp.suiObjectId, promptHash: comp.promptHash, enclavePubkey: comp.enclavePubkey,

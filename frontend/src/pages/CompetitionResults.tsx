@@ -17,7 +17,7 @@ export default function CompetitionResults() {
     if (!id) return;
     Promise.all([
       fetchJson<CompetitionDetail>(`/competitions/${id}`),
-      fetchJson<VerifyData>(`/competitions/${id}/verify`),
+      fetchJson<VerifyData>(`/competitions/${id}/verify`).catch(() => null),
     ])
       .then(([detail, verify]) => { setComp(detail); setVerifyData(verify); })
       .catch(console.error)

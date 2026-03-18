@@ -10,6 +10,7 @@ export default function OrganizerDashboard() {
   const account = useCurrentAccount();
   const [competitions, setCompetitions] = useState<CompetitionSummary[]>([]);
   const [loading, setLoading] = useState(true);
+  const [hideJudging, setHideJudging] = useState(true);
 
   useEffect(() => {
     fetchJson<CompetitionSummary[]>('/competitions')
@@ -32,15 +33,22 @@ export default function OrganizerDashboard() {
           + New Competition
         </Link>
       </div>
+      <label className="mb-4 flex items-center gap-2 text-sm text-gray-400">
+        <input type="checkbox" checked={hideJudging} onChange={(e) => setHideJudging(e.target.checked)}
+          className="rounded border-gray-600 bg-gray-800" />
+        Hide stuck "judging" competitions
+      </label>
       {loading ? (
         <p className="text-gray-400">Loading...</p>
-      ) : competitions.length === 0 ? (
+      ) : competitions.filter((c) => !hideJudging || c.status !== 'judging').length === 0 ? (
         <p className="text-gray-400">No competitions yet. Create one to get started.</p>
       ) : (
         <div className="space-y-4">
-          {competitions.map((c) => (
-            <CompetitionCard key={c.id} comp={c} linkPrefix="/organizer/competition" />
-          ))}
+          {competitions
+            .filter((c) => !hideJudging || c.status !== 'judging')
+            .map((c) => (
+              <CompetitionCard key={c.id} comp={c} linkPrefix="/organizer/competition" />
+            ))}
         </div>
       )}
     </div>
