@@ -1,0 +1,4 @@
+packages:
+  - "judging-service"
+  - "backend"
+  - "frontend"

@@ -1,0 +1,6 @@
+[package]
+name = "clearbox"
+edition = "2024.beta"
+
+[addresses]
+clearbox = "0x0"
