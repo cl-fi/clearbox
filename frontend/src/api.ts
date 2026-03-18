@@ -18,6 +18,7 @@ export interface CompetitionSummary {
   model: string;
   status: string;
   repoCount: number;
+  creator: string;
 }
 
 export interface CompetitionDetail {
@@ -29,6 +30,7 @@ export interface CompetitionDetail {
   repos: string[];
   status: string;
   enclavePubkey: string;
+  creator: string;
   results: {
     repoUrl: string;
     scores: { criterion: string; score: number; comment: string }[];
@@ -51,4 +53,42 @@ export interface VerifyData {
     signature: string;
     payloadJson: string;
   }[];
+}
+
+export async function fetchEnclavePubkey(): Promise<string> {
+  const data = await fetchJson<{ publicKey: string }>('/enclave-pubkey');
+  return data.publicKey;
+}
+
+export async function registerCompetition(data: {
+  suiObjectId: string; name: string; prompt: string; model: string;
+  enclavePubkey: string; creator: string;
+}): Promise<{ id: string }> {
+  return fetchJson('/competitions', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function addRepo(competitionId: string, repoUrl: string): Promise<{ repos: string[] }> {
+  return fetchJson(`/competitions/${competitionId}/repos`, {
+    method: 'POST',
+    body: JSON.stringify({ repoUrl }),
+  });
+}
+
+export async function removeRepo(competitionId: string, repoUrl: string): Promise<{ repos: string[] }> {
+  return fetchJson(`/competitions/${competitionId}/repos`, {
+    method: 'DELETE',
+    body: JSON.stringify({ repoUrl }),
+  });
+}
+
+export async function triggerJudging(
+  competitionId: string, apiKey: string, model: string,
+): Promise<{ status: string; results: CompetitionDetail['results'] }> {
+  return fetchJson(`/competitions/${competitionId}/judge`, {
+    method: 'POST',
+    body: JSON.stringify({ apiKey, model }),
+  });
 }
