@@ -7,8 +7,8 @@ const client = new SuiClient({ url: getFullnodeUrl('testnet') });
 let keypair: Ed25519Keypair;
 let packageId: string;
 
-export function initSui(privKeyBase64: string, pkgId: string): void {
-  keypair = Ed25519Keypair.fromSecretKey(Buffer.from(privKeyBase64, 'base64'));
+export function initSui(privKey: string, pkgId: string): void {
+  keypair = Ed25519Keypair.fromSecretKey(privKey);
   packageId = pkgId;
   console.log(`Sui address: ${keypair.toSuiAddress()}`);
   console.log(`Package ID: ${packageId}`);
