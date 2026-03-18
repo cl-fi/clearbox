@@ -135,7 +135,6 @@ cp .env.example .env
 
 Fill in:
 ```
-SUI_PRIVATE_KEY=your-base64-encoded-sui-private-key
 PACKAGE_ID=0x-from-deploy-script
 ```
 
