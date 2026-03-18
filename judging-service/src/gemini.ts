@@ -15,10 +15,10 @@ export async function judgeWithGemini(
   prompt: string,
   readmeContent: string,
   model: string,
+  apiKey: string,
 ): Promise<JudgingResult> {
-  const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
-    throw new Error('GEMINI_API_KEY environment variable is required');
+    throw new Error('Gemini API key is required');
   }
 
   const genAI = new GoogleGenerativeAI(apiKey);

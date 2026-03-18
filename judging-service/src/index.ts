@@ -25,11 +25,12 @@ interface JudgeRequest {
   model: string;
   repos: string[];
   competitionId: string;
+  apiKey: string;
 }
 
 app.post('/judge', async (req, res) => {
   try {
-    const { prompt, model, repos, competitionId } = req.body as JudgeRequest;
+    const { prompt, model, repos, competitionId, apiKey } = req.body as JudgeRequest;
     const promptHash = hashPrompt(prompt);
 
     const results = [];
@@ -40,7 +41,7 @@ app.post('/judge', async (req, res) => {
       const readme = await fetchReadme(repoUrl);
 
       // 2. Call Gemini
-      const judgingResult = await judgeWithGemini(prompt, readme, model);
+      const judgingResult = await judgeWithGemini(prompt, readme, model, apiKey);
 
       // 3. Build and sign payload
       const payload = buildPayload(
