@@ -37,7 +37,7 @@ Split the frontend into two role-based views with URL-based routing, add Sui wal
 
 ### Dashboard (`/organizer/`)
 
-Lists all competitions created by the connected wallet address. Each entry shows:
+Lists competitions created by the connected wallet address. The frontend fetches all competitions from `GET /api/competitions` and filters client-side by matching the `creator` field against the connected wallet address. Each entry shows:
 - Competition name
 - Model used
 - Number of repos
@@ -51,7 +51,7 @@ Form with three fields:
 - **Judging criteria prompt** — textarea describing how projects should be scored
 - **Model selector** — dropdown with two options: `gemini-3-flash-preview` and `gemini-3.1-pro-preview`
 
-On submit, the frontend builds a `create_competition` Move transaction and the organizer signs it with their wallet. The on-chain Competition object's `creator` field matches the organizer's wallet address. After signing, the user is redirected to `/organizer/competition/:id`.
+On submit, the frontend first fetches the judging service's enclave public key via `GET /api/enclave-pubkey` (a new backend endpoint that proxies the judging service's `GET /public-key`). The frontend then builds a `create_competition` Move transaction with all required arguments (name, prompt hash, model, enclave pubkey) and the organizer signs it with their wallet. The on-chain Competition object's `creator` field matches the organizer's wallet address. After signing, the frontend registers the competition in the backend store and redirects to `/organizer/competition/:id`.
 
 ### Manage Competition (`/organizer/competition/:id`)
 
@@ -69,11 +69,12 @@ A single page with a step indicator that adapts to the competition's status:
 - **Gemini API Key** — password input field. Displayed note: "Your API key is used once and never stored."
 - **Start Judging** button — triggers the judging workflow:
   1. Frontend signs `update_status` transaction (status → 1/judging) with organizer's wallet
-  2. Frontend calls `POST /api/competitions/:id/judge` with `{ apiKey, model }`
+  2. Frontend calls `POST /api/competitions/:id/judge` with `{ apiKey, model }`. This endpoint is **synchronous and blocking** — it waits for the judging service to score all repos and for all `submit_result` on-chain transactions to complete before returning. The frontend should show a loading/progress indicator during this time, as it may take 30+ seconds for multiple repos.
   3. Backend forwards request to judging service
   4. Judging service uses the provided API key to call Gemini
   5. Backend receives signed results, calls `submit_result` on-chain (server-signed, since the judging service's ephemeral Ed25519 key is required for signature verification in the Move contract)
-  6. Frontend signs `update_status` transaction (status → 2/completed)
+  6. Backend returns results + tx digests to the frontend
+  7. Frontend signs `update_status` transaction (status → 2/completed)
 
 **Post-judging:** The page shows score cards sorted by overall score (descending). Each card displays the repo name, overall score, per-criterion scores, and a "Verify on Chain" button that expands the verification panel.
 
@@ -166,12 +167,14 @@ QueryClientProvider → SuiClientProvider (testnet) → WalletProvider → Route
 
 | Method | Endpoint | Purpose |
 |--------|----------|---------|
-| `POST` | `/api/competitions/:id/repos` | Add a repo URL to a competition (stored in-memory) |
-| `DELETE` | `/api/competitions/:id/repos` | Remove a repo URL from a competition |
+| `POST` | `/api/competitions` | Register a competition in the backend store after on-chain creation. Accepts `{ suiObjectId, name, prompt, model, enclavePubkey, creator }` where `creator` is the organizer's wallet address. Does not create anything on-chain. The `creator` field is included in `GET /api/competitions` responses so the organizer dashboard can filter client-side. |
+| `GET` | `/api/enclave-pubkey` | Proxies the judging service's `GET /public-key`. Returns the enclave public key for use in `create_competition` transactions. |
+| `POST` | `/api/competitions/:id/repos` | Add a repo URL to a competition. Request body: `{ repoUrl }`. Stored in-memory. |
+| `DELETE` | `/api/competitions/:id/repos` | Remove a repo URL from a competition. Request body: `{ repoUrl }`. |
 
 ### Removed Responsibilities
 
-- `POST /api/competitions` — competition creation moves to client-side wallet signing. The backend needs a new lightweight endpoint or the frontend registers the competition in the backend store after on-chain creation.
+- On-chain competition creation moves to client-side wallet signing. The `POST /api/competitions` endpoint is repurposed as a registration-only endpoint (see New Endpoints).
 - `updateStatusOnChain()` — status updates move to client-side wallet signing
 - `createCompetitionOnChain()` — moves to frontend
 
@@ -179,9 +182,9 @@ QueryClientProvider → SuiClientProvider (testnet) → WalletProvider → Route
 
 - `submitResultOnChain()` — must stay on the backend because the Move contract verifies the Ed25519 signature from the judging service's ephemeral keypair against the `enclave_pubkey` stored in the Competition object. This is not the organizer's wallet signature.
 
-### New Consideration
+### Competition Registration Flow
 
-After the organizer creates a competition on-chain via their wallet, the frontend needs to register it in the backend's in-memory store so the backend can track repos and results. This can be a `POST /api/competitions` that accepts the on-chain object ID, name, prompt, model, and enclave public key — but does not create anything on-chain.
+After the organizer creates a competition on-chain via their wallet, the frontend calls `POST /api/competitions` to register it in the backend's in-memory store (passing the on-chain object ID, name, prompt, model, and enclave public key). This endpoint does not create anything on-chain — it only syncs the backend's store so it can track repos and results for this competition.
 
 ## Judging Service Changes
 
