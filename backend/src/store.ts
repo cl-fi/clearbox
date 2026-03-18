@@ -7,6 +7,7 @@ export interface CompetitionData {
   repos: string[];
   status: 'created' | 'judging' | 'completed';
   enclavePubkey: string;
+  creator: string;
   results: SubmissionData[];
   txDigests: string[];
 }

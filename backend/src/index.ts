@@ -9,9 +9,7 @@ import {
 import type { SubmissionData } from './store.js';
 import {
   initSui,
-  createCompetitionOnChain,
   submitResultOnChain,
-  updateStatusOnChain,
 } from './sui.js';
 
 const app = express();
@@ -22,54 +20,54 @@ const JUDGING_SERVICE_URL = process.env.JUDGING_SERVICE_URL || 'http://localhost
 const SUI_PRIVATE_KEY = process.env.SUI_PRIVATE_KEY || '';
 const PACKAGE_ID = process.env.PACKAGE_ID || '';
 
-let enclavePubkey = '';
-
 async function init(): Promise<void> {
   if (SUI_PRIVATE_KEY && PACKAGE_ID) {
     initSui(SUI_PRIVATE_KEY, PACKAGE_ID);
   } else {
     console.warn('SUI_PRIVATE_KEY or PACKAGE_ID not set — on-chain features disabled');
   }
-
-  try {
-    const res = await fetch(`${JUDGING_SERVICE_URL}/public-key`);
-    const data = (await res.json()) as { publicKey: string };
-    enclavePubkey = data.publicKey;
-    console.log(`Judging service public key: ${enclavePubkey}`);
-  } catch {
-    console.warn('Could not fetch judging service public key — is it running?');
-  }
 }
+
+app.get('/api/enclave-pubkey', async (_req, res) => {
+  try {
+    const pubkeyRes = await fetch(`${JUDGING_SERVICE_URL}/public-key`);
+    const data = (await pubkeyRes.json()) as { publicKey: string };
+    res.json(data);
+  } catch (err) {
+    res.status(502).json({ error: 'Could not reach judging service' });
+  }
+});
 
 app.post('/api/competitions', async (req, res) => {
   try {
-    const { name, prompt, model, repos } = req.body as {
+    const { suiObjectId, name, prompt, model, enclavePubkey, creator } = req.body as {
+      suiObjectId: string;
       name: string;
       prompt: string;
       model: string;
-      repos: string[];
+      enclavePubkey: string;
+      creator: string;
     };
 
     const { createHash } = await import('node:crypto');
     const promptHash = createHash('sha256').update(prompt).digest('hex');
 
-    const suiObjectId = await createCompetitionOnChain(name, promptHash, model, enclavePubkey);
-
     setCompetition(suiObjectId, {
-      suiObjectId, name, prompt, promptHash, model, repos,
-      status: 'created', enclavePubkey, results: [], txDigests: [],
+      suiObjectId, name, prompt, promptHash, model, repos: [],
+      status: 'created', enclavePubkey, creator, results: [], txDigests: [],
     });
 
     res.json({ id: suiObjectId, name, status: 'created' });
   } catch (err) {
-    console.error('Create competition error:', err);
+    console.error('Register competition error:', err);
     res.status(500).json({ error: (err as Error).message });
   }
 });
 
 app.get('/api/competitions', (_req, res) => {
   const all = listCompetitions().map((c) => ({
-    id: c.suiObjectId, name: c.name, model: c.model, status: c.status, repoCount: c.repos.length,
+    id: c.suiObjectId, name: c.name, model: c.model, status: c.status,
+    repoCount: c.repos.length, creator: c.creator,
   }));
   res.json(all);
 });
@@ -80,19 +78,43 @@ app.get('/api/competitions/:id', (req, res) => {
   res.json(comp);
 });
 
+// POST /api/competitions/:id/repos — add a repo
+app.post('/api/competitions/:id/repos', (req, res) => {
+  const comp = getCompetition(req.params.id);
+  if (!comp) { res.status(404).json({ error: 'Competition not found' }); return; }
+  const { repoUrl } = req.body as { repoUrl: string };
+  if (!repoUrl) { res.status(400).json({ error: 'repoUrl is required' }); return; }
+  const repos = [...comp.repos, repoUrl];
+  updateCompetition(comp.suiObjectId, { repos });
+  res.json({ repos });
+});
+
+// DELETE /api/competitions/:id/repos — remove a repo
+app.delete('/api/competitions/:id/repos', (req, res) => {
+  const comp = getCompetition(req.params.id);
+  if (!comp) { res.status(404).json({ error: 'Competition not found' }); return; }
+  const { repoUrl } = req.body as { repoUrl: string };
+  const repos = comp.repos.filter((r) => r !== repoUrl);
+  updateCompetition(comp.suiObjectId, { repos });
+  res.json({ repos });
+});
+
 app.post('/api/competitions/:id/judge', async (req, res) => {
   try {
     const comp = getCompetition(req.params.id);
     if (!comp) { res.status(404).json({ error: 'Competition not found' }); return; }
 
-    await updateStatusOnChain(comp.suiObjectId, 1);
+    const { apiKey, model } = req.body as { apiKey: string; model: string };
+    if (!apiKey) { res.status(400).json({ error: 'apiKey is required' }); return; }
+
     updateCompetition(comp.suiObjectId, { status: 'judging' });
 
     const judgeRes = await fetch(`${JUDGING_SERVICE_URL}/judge`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        prompt: comp.prompt, model: comp.model, repos: comp.repos, competitionId: comp.suiObjectId,
+        prompt: comp.prompt, model: model || comp.model, repos: comp.repos,
+        competitionId: comp.suiObjectId, apiKey,
       }),
     });
 
@@ -116,7 +138,6 @@ app.post('/api/competitions/:id/judge', async (req, res) => {
         r.payload.scores.map((s) => s.comment),
         r.payload.overallScore, r.payloadJson, r.signature,
       );
-
       submissions.push({
         repoUrl: r.payload.repoUrl, scores: r.payload.scores, overallScore: r.payload.overallScore,
         signature: r.signature, payloadJson: r.payloadJson, txDigest, suiObjectId: submissionId,
@@ -124,9 +145,7 @@ app.post('/api/competitions/:id/judge', async (req, res) => {
       txDigests.push(txDigest);
     }
 
-    await updateStatusOnChain(comp.suiObjectId, 2);
     updateCompetition(comp.suiObjectId, { status: 'completed', results: submissions, txDigests });
-
     res.json({ status: 'completed', results: submissions });
   } catch (err) {
     console.error('Judge error:', err);
