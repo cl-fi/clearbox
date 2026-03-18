@@ -1,26 +1,27 @@
-import { Routes, Route, Link } from 'react-router-dom';
-import Home from './pages/Home.js';
-import Create from './pages/Create.js';
-import Results from './pages/Results.js';
+// frontend/src/App.tsx
+import { Routes, Route } from 'react-router-dom';
+import LandingPage from './pages/LandingPage.js';
+import OrganizerLayout from './layouts/OrganizerLayout.js';
+import ParticipantLayout from './layouts/ParticipantLayout.js';
+import OrganizerDashboard from './pages/OrganizerDashboard.js';
+import CreateCompetition from './pages/CreateCompetition.js';
+import ManageCompetition from './pages/ManageCompetition.js';
+import CompetitionDirectory from './pages/CompetitionDirectory.js';
+import CompetitionResults from './pages/CompetitionResults.js';
 
 export default function App() {
   return (
-    <div className="min-h-screen bg-gray-950 text-gray-100">
-      <nav className="border-b border-gray-800 px-6 py-4">
-        <div className="mx-auto flex max-w-5xl items-center justify-between">
-          <Link to="/" className="text-xl font-bold text-white">
-            ClearBox
-          </Link>
-          <span className="text-sm text-gray-400">Transparent AI Judging</span>
-        </div>
-      </nav>
-      <main className="mx-auto max-w-5xl px-6 py-8">
-        <Routes>
-          <Route path="/" element={<Home />} />
-          <Route path="/create" element={<Create />} />
-          <Route path="/competition/:id" element={<Results />} />
-        </Routes>
-      </main>
-    </div>
+    <Routes>
+      <Route path="/" element={<LandingPage />} />
+      <Route path="/organizer" element={<OrganizerLayout />}>
+        <Route index element={<OrganizerDashboard />} />
+        <Route path="create" element={<CreateCompetition />} />
+        <Route path="competition/:id" element={<ManageCompetition />} />
+      </Route>
+      <Route path="/participant" element={<ParticipantLayout />}>
+        <Route index element={<CompetitionDirectory />} />
+        <Route path="competition/:id" element={<CompetitionResults />} />
+      </Route>
+    </Routes>
   );
 }
