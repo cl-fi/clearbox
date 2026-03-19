@@ -22,7 +22,14 @@ export default function CreateCompetition() {
   });
 
   const [name, setName] = useState('');
-  const [prompt, setPrompt] = useState('');
+  const [prompt, setPrompt] = useState(
+    'Score each project on the following criteria (0-100 each):\n\n' +
+    '1. Innovation — How original and creative is the idea? Does it solve a real problem in a novel way?\n' +
+    '2. Technical Complexity — How technically impressive is the implementation? Consider architecture, algorithms, and use of technology.\n' +
+    '3. Completeness — Is the project functional and demo-ready? Does it deliver on its stated goals?\n' +
+    '4. Presentation Quality — How well is the project documented? Is the README clear and compelling?\n\n' +
+    'Provide a short comment for each criterion explaining the score.'
+  );
   const [model, setModel] = useState('gemini-3-flash-preview');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
