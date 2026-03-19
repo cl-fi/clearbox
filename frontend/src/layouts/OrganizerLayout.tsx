@@ -1,27 +1,54 @@
-// frontend/src/layouts/OrganizerLayout.tsx
-import { Link, Outlet } from 'react-router-dom';
+import { Link, Outlet, useLocation } from 'react-router-dom';
 import { ConnectButton } from '@mysten/dapp-kit';
 import WalletGuard from '../components/WalletGuard.js';
 
 export default function OrganizerLayout() {
+  const location = useLocation();
+  const isActive = (path: string) => location.pathname === path;
+
   return (
-    <div className="min-h-screen bg-gray-950 text-gray-100">
-      <nav className="border-b border-gray-800 px-6 py-3">
-        <div className="mx-auto flex max-w-5xl items-center justify-between">
-          <div className="flex items-center gap-6">
-            <Link to="/" className="text-lg font-bold text-indigo-400">ClearBox</Link>
-            <Link to="/organizer" className="text-sm text-gray-300 hover:text-white">My Competitions</Link>
-            <Link to="/organizer/create" className="text-sm text-gray-300 hover:text-white">Create</Link>
+    <div className="noise-overlay min-h-screen bg-void text-text">
+      <nav className="sticky top-0 z-50 border-b border-border bg-void/80 backdrop-blur-xl px-6 py-4">
+        <div className="mx-auto flex max-w-6xl items-center justify-between">
+          <div className="flex items-center gap-8">
+            <Link to="/" className="font-display text-xl font-700">
+              Clear<span className="text-gradient-cyan">Box</span>
+            </Link>
+            <div className="flex items-center gap-1">
+              <Link
+                to="/organizer"
+                className={`rounded-lg px-4 py-2 text-sm font-body font-500 transition-colors ${
+                  isActive('/organizer')
+                    ? 'bg-surface-light text-text'
+                    : 'text-text-secondary hover:text-text hover:bg-surface'
+                }`}
+              >
+                My Competitions
+              </Link>
+              <Link
+                to="/organizer/create"
+                className={`rounded-lg px-4 py-2 text-sm font-body font-500 transition-colors ${
+                  isActive('/organizer/create')
+                    ? 'bg-surface-light text-text'
+                    : 'text-text-secondary hover:text-text hover:bg-surface'
+                }`}
+              >
+                Create
+              </Link>
+            </div>
           </div>
           <div className="flex items-center gap-4">
-            <Link to="/participant" className="text-xs text-gray-500 hover:text-gray-300">
-              Switch to Participant &rarr;
+            <Link
+              to="/participant"
+              className="text-xs font-mono text-text-tertiary hover:text-cyan transition-colors"
+            >
+              Participant View &rarr;
             </Link>
             <ConnectButton />
           </div>
         </div>
       </nav>
-      <main className="mx-auto max-w-5xl px-6 py-8">
+      <main className="mx-auto max-w-6xl px-6 py-10">
         <WalletGuard>
           <Outlet />
         </WalletGuard>

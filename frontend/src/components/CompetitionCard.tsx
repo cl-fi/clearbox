@@ -1,16 +1,15 @@
-// frontend/src/components/CompetitionCard.tsx
 import { Link } from 'react-router-dom';
 import type { CompetitionSummary } from '../api.js';
 
-const statusColors: Record<string, string> = {
-  created: 'bg-yellow-900 text-yellow-200',
-  judging: 'bg-blue-900 text-blue-200',
-  completed: 'bg-green-900 text-green-200',
+const statusConfig: Record<string, { class: string; label: string }> = {
+  created: { class: 'badge-created', label: 'Created' },
+  judging: { class: 'badge-judging', label: 'Judging' },
+  completed: { class: 'badge-completed', label: 'Completed' },
 };
 
 interface CompetitionCardProps {
   comp: CompetitionSummary;
-  linkPrefix: string; // "/organizer/competition" or "/participant/competition"
+  linkPrefix: string;
   showCreator?: boolean;
 }
 
@@ -18,24 +17,40 @@ export default function CompetitionCard({ comp, linkPrefix, showCreator }: Compe
   const truncatedCreator = comp.creator
     ? `${comp.creator.slice(0, 6)}...${comp.creator.slice(-4)}`
     : '';
+  const status = statusConfig[comp.status] ?? { class: 'badge-created', label: comp.status };
 
   return (
     <Link
       to={`${linkPrefix}/${comp.id}`}
-      className="block rounded-lg border border-gray-800 p-5 transition hover:border-gray-600"
+      className="group glass-card block p-6 transition-all"
     >
-      <div className="flex items-center justify-between">
-        <h3 className="text-lg font-semibold">{comp.name}</h3>
-        <span className={`rounded-full px-3 py-1 text-xs font-medium ${statusColors[comp.status] ?? 'bg-gray-800 text-gray-300'}`}>
-          {comp.status}
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0 flex-1">
+          <h3 className="font-display text-lg font-600 text-text group-hover:text-cyan transition-colors truncate">
+            {comp.name}
+          </h3>
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-text-secondary">
+            {showCreator && truncatedCreator && (
+              <span className="font-mono text-xs text-cyan-dim">{truncatedCreator}</span>
+            )}
+            <span className="font-mono text-xs">{comp.model}</span>
+            <span className="text-text-tertiary">&#183;</span>
+            <span>{comp.repoCount} {comp.repoCount === 1 ? 'submission' : 'submissions'}</span>
+          </div>
+        </div>
+        <span className={`shrink-0 rounded-full px-3 py-1 text-xs font-mono font-500 ${status.class}`}>
+          {status.label}
         </span>
       </div>
-      <p className="mt-2 text-sm text-gray-400">
-        {showCreator && truncatedCreator && (
-          <>by <span className="text-indigo-400">{truncatedCreator}</span> &middot; </>
-        )}
-        {comp.model} &middot; {comp.repoCount} submissions
-      </p>
+
+      {/* Hover arrow indicator */}
+      <div className="mt-4 flex items-center gap-2 text-xs text-text-tertiary group-hover:text-text-secondary transition-colors">
+        <span>{comp.status === 'completed' ? 'View results' : 'Manage'}</span>
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"
+          className="transition-transform group-hover:translate-x-1">
+          <path d="M3 8h10m0 0L9 4m4 4L9 12" strokeLinecap="round" strokeLinejoin="round"/>
+        </svg>
+      </div>
     </Link>
   );
 }

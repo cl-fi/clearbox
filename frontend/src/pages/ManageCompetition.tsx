@@ -1,4 +1,3 @@
-// frontend/src/pages/ManageCompetition.tsx
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useSignAndExecuteTransaction, useSuiClient } from '@mysten/dapp-kit';
@@ -69,7 +68,6 @@ export default function ManageCompetition() {
     setJudging(true);
     setError('');
     try {
-      // 1. Sign update_status(1) — judging
       const tx1 = new Transaction();
       tx1.moveCall({
         target: `${PACKAGE_ID}::clearbox::update_status`,
@@ -79,10 +77,8 @@ export default function ManageCompetition() {
       const digest1 = (result1 as { digest: string }).digest;
       await suiClient.waitForTransaction({ digest: digest1 });
 
-      // 2. Trigger judging (synchronous, blocking)
       await triggerJudging(id, apiKey, comp.model);
 
-      // 3. Sign update_status(2) — completed
       const tx2 = new Transaction();
       tx2.moveCall({
         target: `${PACKAGE_ID}::clearbox::update_status`,
@@ -92,7 +88,6 @@ export default function ManageCompetition() {
       const digest2 = (result2 as { digest: string }).digest;
       await suiClient.waitForTransaction({ digest: digest2 });
 
-      // 4. Reload competition data
       const [detail, verify] = await Promise.all([
         fetchJson<CompetitionDetail>(`/competitions/${id}`),
         fetchJson<VerifyData>(`/competitions/${id}/verify`).catch(() => null),
@@ -106,67 +101,111 @@ export default function ManageCompetition() {
     }
   };
 
-  if (loading) return <p className="text-gray-400">Loading...</p>;
-  if (!comp) return <p className="text-red-400">Competition not found.</p>;
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-32">
+        <div className="flex items-center gap-3 text-text-secondary">
+          <div className="h-5 w-5 rounded-full border-2 border-cyan/30 border-t-cyan animate-spin" />
+          <span className="text-sm font-mono">Loading...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!comp) {
+    return (
+      <div className="glass-card p-12 text-center">
+        <p className="font-display text-lg font-600 text-rose">Competition not found</p>
+      </div>
+    );
+  }
 
   const isCompleted = comp.status === 'completed';
   const isJudging = comp.status === 'judging';
   const canAddRepos = comp.status === 'created';
   const canJudge = comp.status === 'created' && comp.repos.length > 0;
 
+  const statusConfig: Record<string, { class: string; label: string }> = {
+    created: { class: 'badge-created', label: 'Created' },
+    judging: { class: 'badge-judging', label: 'Judging' },
+    completed: { class: 'badge-completed', label: 'Completed' },
+  };
+  const status = statusConfig[comp.status] ?? { class: 'badge-created', label: comp.status };
+
   return (
-    <div className="mx-auto max-w-2xl">
+    <div className="animate-fade-in-up mx-auto max-w-3xl">
       {/* Header */}
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold">{comp.name}</h1>
-        <p className="mt-1 text-sm text-gray-400">
-          {comp.model} &middot;{' '}
-          <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${
-            isCompleted ? 'bg-green-900 text-green-200'
-            : isJudging ? 'bg-blue-900 text-blue-200'
-            : 'bg-yellow-900 text-yellow-200'
-          }`}>
-            {comp.status}
+      <div className="mb-8">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h1 className="font-display text-3xl font-700">{comp.name}</h1>
+            <p className="mt-2 text-sm text-text-secondary font-mono">{comp.model}</p>
+          </div>
+          <span className={`shrink-0 rounded-full px-4 py-1.5 text-xs font-mono font-500 ${status.class}`}>
+            {status.label}
           </span>
-        </p>
+        </div>
       </div>
 
       {/* Step indicator */}
       <div className="mb-8 flex items-center gap-0">
         <StepBadge step={1} label="Created" done />
         <StepLine done={comp.repos.length > 0} />
-        <StepBadge step={2} label="Repos" done={comp.repos.length > 0} active={canAddRepos} />
+        <StepBadge step={2} label="Repos Added" done={comp.repos.length > 0} active={canAddRepos} />
         <StepLine done={isCompleted} />
         <StepBadge step={3} label={isCompleted ? 'Judged' : 'Judge'} done={isCompleted} active={isJudging} />
       </div>
 
-      {/* Criteria display */}
-      <div className="mb-4 rounded-lg border border-gray-800 bg-gray-900 p-4">
-        <div className="text-xs text-gray-500">Judging Criteria</div>
-        <p className="mt-1 text-sm text-gray-300">{comp.prompt}</p>
+      {/* Criteria */}
+      <div className="glass-card mb-6 p-6">
+        <div className="flex items-center gap-2 mb-3">
+          <span className="text-xs font-mono uppercase tracking-wider text-text-tertiary">Judging Criteria</span>
+          <div className="h-px flex-1 bg-border" />
+        </div>
+        <p className="text-sm text-text-secondary leading-relaxed">{comp.prompt}</p>
       </div>
 
       {/* Repos section */}
       {!isCompleted && !isJudging && (
-        <div className="mb-4 rounded-lg border border-gray-800 bg-gray-900 p-4">
-          <h3 className="mb-3 text-sm font-medium text-gray-100">Repositories</h3>
+        <div className="glass-card mb-6 p-6">
+          <div className="flex items-center gap-2 mb-4">
+            <span className="text-xs font-mono uppercase tracking-wider text-text-tertiary">Repositories</span>
+            <div className="h-px flex-1 bg-border" />
+            <span className="text-xs font-mono text-text-tertiary">{comp.repos.length} added</span>
+          </div>
+
           {comp.repos.length > 0 && (
-            <div className="mb-3 space-y-2">
+            <div className="mb-4 space-y-2">
               {comp.repos.map((r) => (
-                <div key={r} className="flex items-center justify-between rounded border border-gray-700 bg-gray-950 px-3 py-2">
-                  <span className="text-sm text-gray-300">{r}</span>
-                  <button onClick={() => handleRemoveRepo(r)} className="text-xs text-red-400 hover:text-red-300">Remove</button>
+                <div key={r} className="flex items-center justify-between rounded-xl border border-border bg-void/50 px-4 py-3">
+                  <span className="font-mono text-sm text-text-secondary truncate">{r}</span>
+                  <button
+                    onClick={() => handleRemoveRepo(r)}
+                    className="shrink-0 ml-3 text-xs font-mono text-rose/60 hover:text-rose transition-colors"
+                  >
+                    Remove
+                  </button>
                 </div>
               ))}
             </div>
           )}
+
           {canAddRepos && (
-            <div className="flex gap-2">
-              <input type="url" value={newRepo} onChange={(e) => setNewRepo(e.target.value)}
+            <div className="flex gap-3">
+              <input
+                type="url"
+                value={newRepo}
+                onChange={(e) => setNewRepo(e.target.value)}
                 placeholder="https://github.com/owner/repo"
-                className="flex-1 rounded-lg border border-gray-700 bg-gray-950 px-3 py-2 text-sm text-white placeholder-gray-500 focus:border-indigo-500 focus:outline-none" />
-              <button onClick={handleAddRepo}
-                className="rounded-lg bg-gray-800 px-4 py-2 text-sm text-gray-300 hover:bg-gray-700">+ Add</button>
+                className="input-dark flex-1"
+                onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), handleAddRepo())}
+              />
+              <button
+                onClick={handleAddRepo}
+                className="shrink-0 rounded-xl border border-border bg-surface-light px-5 py-2 text-sm font-body font-500 text-text-secondary hover:text-text hover:border-border-light transition-all"
+              >
+                + Add
+              </button>
             </div>
           )}
         </div>
@@ -174,69 +213,125 @@ export default function ManageCompetition() {
 
       {/* Judge section */}
       {canJudge && (
-        <div className="mb-4 rounded-lg border border-gray-800 bg-gray-900 p-4">
-          <h3 className="mb-3 text-sm font-medium text-gray-100">Start Judging</h3>
-          <div className="mb-3">
-            <label className="text-xs text-gray-500">Gemini API Key</label>
-            <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)}
-              placeholder="Enter your Gemini API key"
-              className="mt-1 w-full rounded-lg border border-gray-700 bg-gray-950 px-3 py-2 text-sm text-white placeholder-gray-500 focus:border-indigo-500 focus:outline-none" />
-            <p className="mt-1 text-xs text-gray-600">Your API key is used once and never stored.</p>
+        <div className="glass-card mb-6 p-6" style={{ borderColor: 'rgba(0, 229, 255, 0.1)' }}>
+          <div className="flex items-center gap-2 mb-4">
+            <span className="text-xs font-mono uppercase tracking-wider text-cyan-dim">Start Judging</span>
+            <div className="h-px flex-1 bg-cyan/10" />
           </div>
-          <button onClick={handleJudge} disabled={judging || !apiKey}
-            className="w-full rounded-lg bg-indigo-600 py-3 text-sm font-medium text-white transition hover:bg-indigo-500 disabled:opacity-50">
-            {judging ? 'Judging in progress...' : 'Start Judging (signs transaction)'}
+
+          <div className="mb-4">
+            <label className="text-xs font-mono text-text-tertiary mb-2 block">Gemini API Key</label>
+            <input
+              type="password"
+              value={apiKey}
+              onChange={(e) => setApiKey(e.target.value)}
+              placeholder="Enter your Gemini API key"
+              className="input-dark"
+            />
+            <p className="mt-2 text-xs text-text-tertiary">
+              Your API key is used once for this judging session and never stored.
+            </p>
+          </div>
+
+          <button
+            onClick={handleJudge}
+            disabled={judging || !apiKey}
+            className="btn-glow w-full text-sm"
+          >
+            {judging ? (
+              <span className="flex items-center justify-center gap-3">
+                <div className="h-4 w-4 rounded-full border-2 border-void/30 border-t-void animate-spin" />
+                Judging in progress...
+              </span>
+            ) : (
+              'Start Judging (signs 2 transactions)'
+            )}
           </button>
         </div>
       )}
 
+      {/* Judging in progress */}
       {isJudging && (
-        <div className="mb-4 rounded-lg border border-blue-900 bg-blue-950/30 p-4 text-center">
-          <p className="text-sm text-blue-200">Judging is in progress. Please wait...</p>
+        <div className="glass-card mb-6 p-8 text-center" style={{ borderColor: 'rgba(0, 229, 255, 0.1)' }}>
+          <div className="mx-auto mb-4 h-8 w-8 rounded-full border-2 border-cyan/30 border-t-cyan animate-spin" />
+          <p className="text-sm text-cyan font-body">
+            AI judging in progress. Scores are being signed and submitted on-chain...
+          </p>
         </div>
       )}
 
       {/* Error */}
-      {error && <p className="mb-4 text-sm text-red-400">{error}</p>}
+      {error && (
+        <div className="mb-6 rounded-xl border border-rose/20 bg-rose-glow px-4 py-3 text-sm text-rose">
+          {error}
+        </div>
+      )}
 
       {/* Results */}
       {isCompleted && comp.results.length > 0 && (
-        <div className="space-y-4">
-          {comp.results
-            .sort((a, b) => b.overallScore - a.overallScore)
-            .map((r) => {
-              const vr = verifyData?.results.find((v) => v.repoUrl === r.repoUrl);
-              const isExpanded = expandedRepo === r.repoUrl;
-              return (
-                <div key={r.repoUrl}>
-                  <ScoreCard repoUrl={r.repoUrl} scores={r.scores} overallScore={r.overallScore}
-                    onVerify={() => setExpandedRepo(isExpanded ? null : r.repoUrl)} showVerify={isExpanded} />
-                  {isExpanded && vr && (
-                    <VerifyPanel txDigest={r.txDigest} promptHash={comp.promptHash}
-                      enclavePubkey={comp.enclavePubkey} signature={vr.signature} payloadJson={vr.payloadJson} />
-                  )}
-                </div>
-              );
-            })}
+        <div>
+          <div className="flex items-center gap-2 mb-6">
+            <span className="text-xs font-mono uppercase tracking-wider text-emerald-dim">Results</span>
+            <div className="h-px flex-1 bg-emerald/10" />
+          </div>
+          <div className="space-y-4">
+            {comp.results
+              .sort((a, b) => b.overallScore - a.overallScore)
+              .map((r, i) => {
+                const vr = verifyData?.results.find((v) => v.repoUrl === r.repoUrl);
+                const isExpanded = expandedRepo === r.repoUrl;
+                return (
+                  <div key={r.repoUrl} className="animate-fade-in-up" style={{ animationDelay: `${i * 100}ms` }}>
+                    <ScoreCard
+                      repoUrl={r.repoUrl}
+                      scores={r.scores}
+                      overallScore={r.overallScore}
+                      onVerify={() => setExpandedRepo(isExpanded ? null : r.repoUrl)}
+                      showVerify={isExpanded}
+                      rank={i + 1}
+                    />
+                    {isExpanded && vr && (
+                      <VerifyPanel
+                        txDigest={r.txDigest}
+                        promptHash={comp.promptHash}
+                        enclavePubkey={comp.enclavePubkey}
+                        signature={vr.signature}
+                        payloadJson={vr.payloadJson}
+                      />
+                    )}
+                  </div>
+                );
+              })}
+          </div>
         </div>
       )}
     </div>
   );
 }
 
-// Helper components for the step indicator
 function StepBadge({ step, label, done, active }: { step: number; label: string; done?: boolean; active?: boolean }) {
-  const bg = done ? 'bg-indigo-600 text-white' : active ? 'bg-indigo-600 text-white' : 'bg-gray-800 text-gray-500';
+  const style = done
+    ? 'bg-cyan text-void'
+    : active
+    ? 'bg-cyan-glow border border-cyan/30 text-cyan'
+    : 'bg-surface border border-border text-text-tertiary';
+
   return (
-    <div className="flex items-center gap-2">
-      <div className={`flex h-6 w-6 items-center justify-center rounded-full text-xs ${bg}`}>
+    <div className="flex items-center gap-2.5">
+      <div className={`flex h-8 w-8 items-center justify-center rounded-lg text-xs font-mono font-600 ${style}`}>
         {done ? '\u2713' : step}
       </div>
-      <span className={`text-xs ${done ? 'text-gray-400' : active ? 'text-gray-100 font-medium' : 'text-gray-600'}`}>{label}</span>
+      <span className={`text-xs font-body ${
+        done ? 'text-text-secondary' : active ? 'text-text font-500' : 'text-text-tertiary'
+      }`}>
+        {label}
+      </span>
     </div>
   );
 }
 
 function StepLine({ done }: { done?: boolean }) {
-  return <div className={`mx-2 h-px flex-1 ${done ? 'bg-indigo-600' : 'bg-gray-700'}`} />;
+  return (
+    <div className={`mx-3 h-px flex-1 ${done ? 'bg-cyan/40' : 'bg-border'}`} />
+  );
 }

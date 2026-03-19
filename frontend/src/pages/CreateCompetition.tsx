@@ -33,22 +33,18 @@ export default function CreateCompetition() {
     setError('');
 
     try {
-      // 1. Fetch enclave public key
       const enclavePubkey = await fetchEnclavePubkey();
 
-      // 2. Hash the prompt (SHA-256)
       const promptBytes = new TextEncoder().encode(prompt);
       const hashBuffer = await crypto.subtle.digest('SHA-256', promptBytes);
       const promptHashBytes = Array.from(new Uint8Array(hashBuffer));
 
-      // 3. Decode enclave pubkey hex to bytes
       const enclavePubkeyBytes = Array.from(
         new Uint8Array(
           (enclavePubkey.match(/.{1,2}/g) ?? []).map((b) => parseInt(b, 16)),
         ),
       );
 
-      // 4. Build the transaction
       const tx = new Transaction();
       tx.moveCall({
         target: `${PACKAGE_ID}::clearbox::create_competition`,
@@ -60,14 +56,10 @@ export default function CreateCompetition() {
         ],
       });
 
-      // 5. Sign and execute with wallet
       const result = await signAndExecute({ transaction: tx });
-
-      // 6. Extract digest — result may be from the custom execute above
       const digest = (result as { digest: string }).digest;
       if (!digest) throw new Error('No transaction digest returned');
 
-      // 7. Wait and find the created shared object
       await suiClient.waitForTransaction({ digest });
       const txDetails = await suiClient.getTransactionBlock({
         digest,
@@ -80,7 +72,6 @@ export default function CreateCompetition() {
       if (!competitionObj) throw new Error('Competition object not found in transaction');
       const suiObjectId = competitionObj.reference.objectId;
 
-      // 8. Register in backend
       await registerCompetition({
         suiObjectId,
         name,
@@ -99,50 +90,97 @@ export default function CreateCompetition() {
   };
 
   return (
-    <div className="mx-auto max-w-2xl">
-      <h1 className="mb-8 text-2xl font-bold">Create Competition</h1>
-      <form onSubmit={handleSubmit} className="space-y-6">
+    <div className="animate-fade-in-up mx-auto max-w-2xl">
+      {/* Header */}
+      <div className="mb-10">
+        <h1 className="font-display text-3xl font-700">Create Competition</h1>
+        <p className="mt-2 text-sm text-text-secondary">
+          Define your judging criteria and deploy them on-chain. Once created, the criteria hash is immutable.
+        </p>
+      </div>
+
+      <form onSubmit={handleSubmit} className="space-y-8">
+        {/* Competition Name */}
         <div>
-          <label className="block text-sm font-medium text-gray-300">Competition Name</label>
+          <label className="block text-sm font-display font-600 text-text mb-2">
+            Competition Name
+          </label>
           <input
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
             required
-            className="mt-1 w-full rounded-lg border border-gray-700 bg-gray-900 px-4 py-2 text-sm text-white placeholder-gray-500 focus:border-indigo-500 focus:outline-none"
+            className="input-dark"
             placeholder="Changsha Hackathon 2026"
           />
         </div>
+
+        {/* Judging Criteria */}
         <div>
-          <label className="block text-sm font-medium text-gray-300">Judging Criteria Prompt</label>
+          <label className="block text-sm font-display font-600 text-text mb-2">
+            Judging Criteria Prompt
+          </label>
+          <p className="text-xs text-text-tertiary mb-3">
+            This prompt will be hashed (SHA-256) and stored on-chain. It cannot be changed after creation.
+          </p>
           <textarea
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             required
             rows={6}
-            className="mt-1 w-full rounded-lg border border-gray-700 bg-gray-900 px-4 py-2 text-sm text-white placeholder-gray-500 focus:border-indigo-500 focus:outline-none"
-            placeholder="Score each project on: Innovation (0-100), Technical Complexity (0-100), Presentation Quality (0-100)"
+            className="input-dark resize-none"
+            placeholder="Score each project on: Innovation (0-100), Technical Complexity (0-100), Presentation Quality (0-100). Provide detailed comments for each criterion."
           />
         </div>
+
+        {/* Model Selection */}
         <div>
-          <label className="block text-sm font-medium text-gray-300">AI Model</label>
-          <select
-            value={model}
-            onChange={(e) => setModel(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-gray-700 bg-gray-900 px-4 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
-          >
-            <option value="gemini-3-flash-preview">Gemini 3 Flash Preview</option>
-            <option value="gemini-3.1-pro-preview">Gemini 3.1 Pro Preview</option>
-          </select>
+          <label className="block text-sm font-display font-600 text-text mb-2">
+            AI Model
+          </label>
+          <div className="relative">
+            <select
+              value={model}
+              onChange={(e) => setModel(e.target.value)}
+              className="input-dark appearance-none cursor-pointer pr-10"
+            >
+              <option value="gemini-3-flash-preview">Gemini 3 Flash Preview</option>
+              <option value="gemini-3.1-pro-preview">Gemini 3.1 Pro Preview</option>
+            </select>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"
+              className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-text-tertiary">
+              <path d="M4 6l4 4 4-4" strokeLinecap="round" strokeLinejoin="round"/>
+            </svg>
+          </div>
         </div>
-        {error && <p className="text-sm text-red-400">{error}</p>}
+
+        {/* Error */}
+        {error && (
+          <div className="rounded-xl border border-rose/20 bg-rose-glow px-4 py-3 text-sm text-rose">
+            {error}
+          </div>
+        )}
+
+        {/* Submit */}
         <button
           type="submit"
           disabled={loading}
-          className="w-full rounded-lg bg-indigo-600 py-3 text-sm font-medium text-white transition hover:bg-indigo-500 disabled:opacity-50"
+          className="btn-glow w-full text-sm"
         >
-          {loading ? 'Creating on chain...' : 'Create Competition (signs transaction)'}
+          {loading ? (
+            <span className="flex items-center justify-center gap-3">
+              <div className="h-4 w-4 rounded-full border-2 border-void/30 border-t-void animate-spin" />
+              Creating on chain...
+            </span>
+          ) : (
+            'Create Competition (signs transaction)'
+          )}
         </button>
+
+        {/* Info */}
+        <p className="text-center text-xs text-text-tertiary">
+          This will sign a Sui transaction with your connected wallet to create the competition on-chain.
+        </p>
       </form>
     </div>
   );

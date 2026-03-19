@@ -1,4 +1,3 @@
-// frontend/src/pages/CompetitionResults.tsx
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { fetchJson } from '../api.js';
@@ -24,46 +23,110 @@ export default function CompetitionResults() {
       .finally(() => setLoading(false));
   }, [id]);
 
-  if (loading) return <p className="text-gray-400">Loading...</p>;
-  if (!comp) return <p className="text-red-400">Competition not found.</p>;
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-32">
+        <div className="flex items-center gap-3 text-text-secondary">
+          <div className="h-5 w-5 rounded-full border-2 border-cyan/30 border-t-cyan animate-spin" />
+          <span className="text-sm font-mono">Loading results...</span>
+        </div>
+      </div>
+    );
+  }
 
-  const statusLabel = comp.status === 'completed' ? 'Completed'
-    : comp.status === 'judging' ? 'Judging in progress...' : 'Created';
+  if (!comp) {
+    return (
+      <div className="glass-card p-12 text-center">
+        <p className="font-display text-lg font-600 text-rose">Competition not found</p>
+      </div>
+    );
+  }
+
+  const statusConfig: Record<string, { class: string; label: string }> = {
+    created: { class: 'badge-created', label: 'Created' },
+    judging: { class: 'badge-judging', label: 'Judging in Progress' },
+    completed: { class: 'badge-completed', label: 'Completed' },
+  };
+  const status = statusConfig[comp.status] ?? { class: 'badge-created', label: comp.status };
+
   const truncatedCreator = comp.creator
     ? `${comp.creator.slice(0, 6)}...${comp.creator.slice(-4)}`
     : '';
 
   return (
-    <div>
-      <div className="mb-8">
-        <h1 className="text-2xl font-bold">{comp.name}</h1>
-        <p className="mt-1 text-sm text-gray-400">
-          Organizer: <span className="text-indigo-400">{truncatedCreator}</span> &middot; Model: {comp.model} &middot; Status: {statusLabel}
-        </p>
+    <div className="animate-fade-in-up">
+      {/* Header */}
+      <div className="mb-10">
+        <div className="flex items-start justify-between gap-4 mb-4">
+          <h1 className="font-display text-3xl font-700">{comp.name}</h1>
+          <span className={`shrink-0 rounded-full px-4 py-1.5 text-xs font-mono font-500 ${status.class}`}>
+            {status.label}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+          <span className="text-text-secondary">
+            Organizer: <span className="font-mono text-cyan-dim">{truncatedCreator}</span>
+          </span>
+          <span className="text-text-tertiary">&#183;</span>
+          <span className="font-mono text-text-secondary">{comp.model}</span>
+        </div>
       </div>
+
+      {/* Results */}
       {comp.status === 'completed' && comp.results.length > 0 ? (
-        <div className="space-y-6">
-          {comp.results
-            .sort((a, b) => b.overallScore - a.overallScore)
-            .map((r) => {
-              const vr = verifyData?.results.find((v) => v.repoUrl === r.repoUrl);
-              const isExpanded = expandedRepo === r.repoUrl;
-              return (
-                <div key={r.repoUrl}>
-                  <ScoreCard repoUrl={r.repoUrl} scores={r.scores} overallScore={r.overallScore}
-                    onVerify={() => setExpandedRepo(isExpanded ? null : r.repoUrl)} showVerify={isExpanded} />
-                  {isExpanded && vr && (
-                    <VerifyPanel txDigest={r.txDigest} promptHash={comp.promptHash}
-                      enclavePubkey={comp.enclavePubkey} signature={vr.signature} payloadJson={vr.payloadJson} />
-                  )}
-                </div>
-              );
-            })}
+        <div>
+          {/* Leaderboard header */}
+          <div className="flex items-center gap-2 mb-6">
+            <span className="text-xs font-mono uppercase tracking-wider text-emerald-dim">Leaderboard</span>
+            <div className="h-px flex-1 bg-emerald/10" />
+            <span className="text-xs font-mono text-text-tertiary">{comp.results.length} submissions</span>
+          </div>
+
+          <div className="space-y-4">
+            {comp.results
+              .sort((a, b) => b.overallScore - a.overallScore)
+              .map((r, i) => {
+                const vr = verifyData?.results.find((v) => v.repoUrl === r.repoUrl);
+                const isExpanded = expandedRepo === r.repoUrl;
+                return (
+                  <div key={r.repoUrl} className="animate-fade-in-up" style={{ animationDelay: `${i * 120}ms` }}>
+                    <ScoreCard
+                      repoUrl={r.repoUrl}
+                      scores={r.scores}
+                      overallScore={r.overallScore}
+                      onVerify={() => setExpandedRepo(isExpanded ? null : r.repoUrl)}
+                      showVerify={isExpanded}
+                      rank={i + 1}
+                    />
+                    {isExpanded && vr && (
+                      <VerifyPanel
+                        txDigest={r.txDigest}
+                        promptHash={comp.promptHash}
+                        enclavePubkey={comp.enclavePubkey}
+                        signature={vr.signature}
+                        payloadJson={vr.payloadJson}
+                      />
+                    )}
+                  </div>
+                );
+              })}
+          </div>
         </div>
       ) : (
-        <p className="text-gray-400">
-          {comp.status === 'judging' ? 'Judging is in progress. Refresh the page to check for updates.' : 'No results yet.'}
-        </p>
+        <div className="glass-card p-12 text-center">
+          {comp.status === 'judging' ? (
+            <>
+              <div className="mx-auto mb-4 h-8 w-8 rounded-full border-2 border-cyan/30 border-t-cyan animate-spin" />
+              <p className="font-display text-lg font-600 text-cyan mb-2">Judging in Progress</p>
+              <p className="text-sm text-text-tertiary">Refresh the page to check for updates.</p>
+            </>
+          ) : (
+            <>
+              <p className="font-display text-lg font-600 text-text-secondary mb-2">No results yet</p>
+              <p className="text-sm text-text-tertiary">This competition hasn't been judged yet.</p>
+            </>
+          )}
+        </div>
       )}
     </div>
   );
