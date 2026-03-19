@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useCurrentAccount, useSignAndExecuteTransaction, useSuiClient } from '@mysten/dapp-kit';
 import { Transaction } from '@mysten/sui/transactions';
-import { fetchEnclavePubkey, registerCompetition } from '../api.js';
+import { fetchEnclavePubkey, registerCompetition, withRetry } from '../api.js';
 import { PACKAGE_ID } from '../config.js';
 
 export default function CreateCompetition() {
@@ -10,14 +10,15 @@ export default function CreateCompetition() {
   const account = useCurrentAccount();
   const suiClient = useSuiClient();
   const { mutateAsync: signAndExecute } = useSignAndExecuteTransaction({
-    execute: async ({ bytes, signature }) => {
-      const result = await suiClient.executeTransactionBlock({
-        transactionBlock: bytes,
-        signature,
-        options: { showEffects: true },
-      });
-      return { digest: result.digest, effects: result.effects };
-    },
+    execute: async ({ bytes, signature }) =>
+      withRetry(async () => {
+        const result = await suiClient.executeTransactionBlock({
+          transactionBlock: bytes,
+          signature,
+          options: { showEffects: true },
+        });
+        return { digest: result.digest, effects: result.effects };
+      }),
   });
 
   const [name, setName] = useState('');
@@ -60,11 +61,11 @@ export default function CreateCompetition() {
       const digest = (result as { digest: string }).digest;
       if (!digest) throw new Error('No transaction digest returned');
 
-      await suiClient.waitForTransaction({ digest });
-      const txDetails = await suiClient.getTransactionBlock({
+      await withRetry(() => suiClient.waitForTransaction({ digest }));
+      const txDetails = await withRetry(() => suiClient.getTransactionBlock({
         digest,
         options: { showEffects: true },
-      });
+      }));
       const created = txDetails.effects?.created;
       const competitionObj = created?.find(
         (obj) => obj.owner && typeof obj.owner === 'object' && 'Shared' in obj.owner,

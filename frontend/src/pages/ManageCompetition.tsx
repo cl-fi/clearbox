@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useSignAndExecuteTransaction, useSuiClient } from '@mysten/dapp-kit';
 import { Transaction } from '@mysten/sui/transactions';
-import { fetchJson, addRepo, removeRepo, triggerJudging } from '../api.js';
+import { fetchJson, addRepo, removeRepo, triggerJudging, withRetry } from '../api.js';
 import type { CompetitionDetail, VerifyData } from '../api.js';
 import ScoreCard from '../components/ScoreCard.js';
 import VerifyPanel from '../components/VerifyPanel.js';
@@ -12,14 +12,15 @@ export default function ManageCompetition() {
   const { id } = useParams<{ id: string }>();
   const suiClient = useSuiClient();
   const { mutateAsync: signAndExecute } = useSignAndExecuteTransaction({
-    execute: async ({ bytes, signature }) => {
-      const result = await suiClient.executeTransactionBlock({
-        transactionBlock: bytes,
-        signature,
-        options: { showEffects: true },
-      });
-      return { digest: result.digest, effects: result.effects };
-    },
+    execute: async ({ bytes, signature }) =>
+      withRetry(async () => {
+        const result = await suiClient.executeTransactionBlock({
+          transactionBlock: bytes,
+          signature,
+          options: { showEffects: true },
+        });
+        return { digest: result.digest, effects: result.effects };
+      }),
   });
 
   const [comp, setComp] = useState<CompetitionDetail | null>(null);
@@ -75,7 +76,7 @@ export default function ManageCompetition() {
       });
       const result1 = await signAndExecute({ transaction: tx1 });
       const digest1 = (result1 as { digest: string }).digest;
-      await suiClient.waitForTransaction({ digest: digest1 });
+      await withRetry(() => suiClient.waitForTransaction({ digest: digest1 }));
 
       await triggerJudging(id, apiKey, comp.model);
 
@@ -86,7 +87,7 @@ export default function ManageCompetition() {
       });
       const result2 = await signAndExecute({ transaction: tx2 });
       const digest2 = (result2 as { digest: string }).digest;
-      await suiClient.waitForTransaction({ digest: digest2 });
+      await withRetry(() => suiClient.waitForTransaction({ digest: digest2 }));
 
       const [detail, verify] = await Promise.all([
         fetchJson<CompetitionDetail>(`/competitions/${id}`),

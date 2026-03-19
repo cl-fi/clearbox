@@ -1,3 +1,7 @@
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 export interface CompetitionData {
   suiObjectId: string;
   name: string;
@@ -22,10 +26,46 @@ export interface SubmissionData {
   suiObjectId: string;
 }
 
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const DATA_DIR = join(__dirname, '..', 'data');
+const DATA_FILE = join(DATA_DIR, 'competitions.json');
+
 const competitions = new Map<string, CompetitionData>();
+
+// Load persisted data on startup
+function loadFromDisk(): void {
+  try {
+    if (existsSync(DATA_FILE)) {
+      const raw = readFileSync(DATA_FILE, 'utf-8');
+      const entries = JSON.parse(raw) as [string, CompetitionData][];
+      for (const [id, data] of entries) {
+        competitions.set(id, data);
+      }
+      console.log(`Loaded ${entries.length} competitions from disk`);
+    }
+  } catch (err) {
+    console.warn('Failed to load persisted data:', err);
+  }
+}
+
+function saveToDisk(): void {
+  try {
+    if (!existsSync(DATA_DIR)) {
+      mkdirSync(DATA_DIR, { recursive: true });
+    }
+    const entries = Array.from(competitions.entries());
+    writeFileSync(DATA_FILE, JSON.stringify(entries, null, 2));
+  } catch (err) {
+    console.warn('Failed to persist data:', err);
+  }
+}
+
+// Initialize on module load
+loadFromDisk();
 
 export function setCompetition(id: string, data: CompetitionData): void {
   competitions.set(id, data);
+  saveToDisk();
 }
 
 export function getCompetition(id: string): CompetitionData | undefined {
@@ -43,5 +83,6 @@ export function updateCompetition(
   const existing = competitions.get(id);
   if (existing) {
     competitions.set(id, { ...existing, ...update });
+    saveToDisk();
   }
 }

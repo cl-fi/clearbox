@@ -74,8 +74,9 @@ app.get('/api/competitions', async (_req, res) => {
     const onChain = await fetchCompetitionsFromChain();
 
     // Add on-chain competitions not already in memory
+    // Skip completed/judging ones we have no local data for — they're stale ghosts
     for (const oc of onChain) {
-      if (!inMemoryIds.has(oc.suiObjectId)) {
+      if (!inMemoryIds.has(oc.suiObjectId) && oc.status === 'created') {
         setCompetition(oc.suiObjectId, {
           suiObjectId: oc.suiObjectId,
           name: oc.name,
@@ -92,18 +93,23 @@ app.get('/api/competitions', async (_req, res) => {
       }
     }
 
-    const all = listCompetitions().map((c) => ({
-      id: c.suiObjectId, name: c.name, model: c.model, status: c.status,
-      repoCount: c.repos.length, creator: c.creator,
-    }));
+    // Filter out competitions with no useful data (0 repos + 0 results)
+    const all = listCompetitions()
+      .filter((c) => c.repos.length > 0 || c.results.length > 0 || c.status === 'created')
+      .map((c) => ({
+        id: c.suiObjectId, name: c.name, model: c.model, status: c.status,
+        repoCount: c.repos.length, creator: c.creator,
+      }));
     res.json(all);
   } catch (err) {
     console.error('List competitions error:', err);
     // Fallback to in-memory only
-    const all = listCompetitions().map((c) => ({
-      id: c.suiObjectId, name: c.name, model: c.model, status: c.status,
-      repoCount: c.repos.length, creator: c.creator,
-    }));
+    const all = listCompetitions()
+      .filter((c) => c.repos.length > 0 || c.results.length > 0 || c.status === 'created')
+      .map((c) => ({
+        id: c.suiObjectId, name: c.name, model: c.model, status: c.status,
+        repoCount: c.repos.length, creator: c.creator,
+      }));
     res.json(all);
   }
 });

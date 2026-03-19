@@ -1,5 +1,28 @@
 const BASE = '/api';
 
+/**
+ * Retry wrapper for Sui RPC calls that may fail with transient 502/503 errors.
+ */
+export async function withRetry<T>(
+  fn: () => Promise<T>,
+  maxAttempts = 4,
+  baseDelay = 1000,
+): Promise<T> {
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      const msg = (err as Error).message || '';
+      const isTransient = /502|503|504|ECONNREFUSED|ETIMEDOUT|fetch failed/i.test(msg);
+      if (!isTransient || attempt === maxAttempts) throw err;
+      const delay = baseDelay * 2 ** (attempt - 1);
+      console.warn(`Retry ${attempt}/${maxAttempts} after ${delay}ms:`, msg);
+      await new Promise((r) => setTimeout(r, delay));
+    }
+  }
+  throw new Error('withRetry: unreachable');
+}
+
 export async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     ...init,
