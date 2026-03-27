@@ -7,6 +7,11 @@ import type { CompetitionDetail, VerifyData } from '../api.js';
 import ScoreCard from '../components/ScoreCard.js';
 import VerifyPanel from '../components/VerifyPanel.js';
 import { PACKAGE_ID } from '../config.js';
+import {
+  downloadCompetitionResultsCsv,
+  getSuiExplorerObjectUrl,
+  normalizeGitHubRepoUrl,
+} from '../utils.js';
 
 export default function ManageCompetition() {
   const { id } = useParams<{ id: string }>();
@@ -45,8 +50,15 @@ export default function ManageCompetition() {
 
   const handleAddRepo = async () => {
     if (!id || !newRepo.trim()) return;
+    const normalizedRepoUrl = normalizeGitHubRepoUrl(newRepo);
+    if (!normalizedRepoUrl) {
+      setError('Please enter a valid GitHub repository URL like https://github.com/owner/repo');
+      return;
+    }
+
     try {
-      const { repos } = await addRepo(id, newRepo.trim());
+      setError('');
+      const { repos } = await addRepo(id, normalizedRepoUrl);
       setComp((prev) => prev ? { ...prev, repos } : prev);
       setNewRepo('');
     } catch (err) {
@@ -141,6 +153,25 @@ export default function ManageCompetition() {
           <div>
             <h1 className="font-display text-3xl font-700">{comp.name}</h1>
             <p className="mt-2 text-sm text-text-secondary font-mono">{comp.model}</p>
+            <div className="mt-3 flex flex-wrap items-center gap-3 text-xs font-mono">
+              <a
+                href={getSuiExplorerObjectUrl(comp.suiObjectId)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-cyan hover:text-cyan-dim transition-colors"
+              >
+                Open competition object on Sui Explorer
+              </a>
+              {isCompleted && comp.results.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => downloadCompetitionResultsCsv(comp)}
+                  className="text-text-secondary hover:text-text transition-colors"
+                >
+                  Export results as CSV
+                </button>
+              )}
+            </div>
           </div>
           <span className={`shrink-0 rounded-full px-4 py-1.5 text-xs font-mono font-500 ${status.class}`}>
             {status.label}
@@ -293,6 +324,8 @@ export default function ManageCompetition() {
                     />
                     {isExpanded && vr && (
                       <VerifyPanel
+                        competitionId={comp.suiObjectId}
+                        submissionObjectId={vr.submissionObjectId}
                         txDigest={r.txDigest}
                         promptHash={comp.promptHash}
                         enclavePubkey={comp.enclavePubkey}

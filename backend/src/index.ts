@@ -21,6 +21,29 @@ const JUDGING_SERVICE_URL = process.env.JUDGING_SERVICE_URL || 'http://localhost
 const SUI_PRIVATE_KEY = process.env.SUI_PRIVATE_KEY || '';
 const PACKAGE_ID = process.env.PACKAGE_ID || '';
 
+function normalizeGitHubRepoUrl(input: string): string | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+
+  try {
+    const url = new URL(trimmed.startsWith('http') ? trimmed : `https://${trimmed}`);
+    if (!['github.com', 'www.github.com'].includes(url.hostname.toLowerCase())) {
+      return null;
+    }
+
+    const segments = url.pathname.split('/').filter(Boolean);
+    if (segments.length !== 2) return null;
+
+    const [owner, rawRepo] = segments;
+    const repo = rawRepo.replace(/\.git$/i, '');
+    if (!owner || !repo) return null;
+
+    return `https://github.com/${owner}/${repo}`;
+  } catch {
+    return null;
+  }
+}
+
 async function init(): Promise<void> {
   if (SUI_PRIVATE_KEY && PACKAGE_ID) {
     initSui(SUI_PRIVATE_KEY, PACKAGE_ID);
@@ -149,7 +172,20 @@ app.post('/api/competitions/:id/repos', (req, res) => {
   if (!comp) { res.status(404).json({ error: 'Competition not found' }); return; }
   const { repoUrl } = req.body as { repoUrl: string };
   if (!repoUrl) { res.status(400).json({ error: 'repoUrl is required' }); return; }
-  const repos = [...comp.repos, repoUrl];
+
+  const normalizedRepoUrl = normalizeGitHubRepoUrl(repoUrl);
+  if (!normalizedRepoUrl) {
+    res.status(400).json({ error: 'Please enter a valid GitHub repository URL like https://github.com/owner/repo' });
+    return;
+  }
+
+  const alreadyExists = comp.repos.some((existing) => existing.toLowerCase() === normalizedRepoUrl.toLowerCase());
+  if (alreadyExists) {
+    res.status(409).json({ error: 'That repository has already been added to this competition' });
+    return;
+  }
+
+  const repos = [...comp.repos, normalizedRepoUrl];
   updateCompetition(comp.suiObjectId, { repos });
   res.json({ repos });
 });
@@ -159,7 +195,8 @@ app.delete('/api/competitions/:id/repos', (req, res) => {
   const comp = getCompetition(req.params.id);
   if (!comp) { res.status(404).json({ error: 'Competition not found' }); return; }
   const { repoUrl } = req.body as { repoUrl: string };
-  const repos = comp.repos.filter((r) => r !== repoUrl);
+  const normalizedRepoUrl = normalizeGitHubRepoUrl(repoUrl) || repoUrl.trim();
+  const repos = comp.repos.filter((r) => r.toLowerCase() !== normalizedRepoUrl.toLowerCase());
   updateCompetition(comp.suiObjectId, { repos });
   res.json({ repos });
 });

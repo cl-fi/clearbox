@@ -1,4 +1,8 @@
+import { getSuiExplorerObjectUrl, getSuiExplorerTransactionUrl } from '../utils.js';
+
 interface VerifyPanelProps {
+  competitionId: string;
+  submissionObjectId: string;
   txDigest: string;
   promptHash: string;
   enclavePubkey: string;
@@ -6,8 +10,18 @@ interface VerifyPanelProps {
   payloadJson: string;
 }
 
-export default function VerifyPanel({ txDigest, promptHash, enclavePubkey, signature, payloadJson }: VerifyPanelProps) {
-  const explorerUrl = `https://suiscan.xyz/testnet/tx/${txDigest}`;
+export default function VerifyPanel({
+  competitionId,
+  submissionObjectId,
+  txDigest,
+  promptHash,
+  enclavePubkey,
+  signature,
+  payloadJson,
+}: VerifyPanelProps) {
+  const txExplorerUrl = getSuiExplorerTransactionUrl(txDigest);
+  const competitionExplorerUrl = getSuiExplorerObjectUrl(competitionId);
+  const submissionExplorerUrl = getSuiExplorerObjectUrl(submissionObjectId);
 
   return (
     <div className="verify-glow mt-3 rounded-2xl border border-emerald/10 bg-surface/80 backdrop-blur-sm p-6">
@@ -23,9 +37,23 @@ export default function VerifyPanel({ txDigest, promptHash, enclavePubkey, signa
       <div className="space-y-5">
         {/* Transaction */}
         <VerifyRow label="Transaction" color="cyan">
-          <a href={explorerUrl} target="_blank" rel="noopener noreferrer"
+          <a href={txExplorerUrl} target="_blank" rel="noopener noreferrer"
             className="font-mono text-xs text-cyan hover:underline underline-offset-4 break-all">
             {txDigest}
+          </a>
+        </VerifyRow>
+
+        <VerifyRow label="Competition Object" color="cyan">
+          <a href={competitionExplorerUrl} target="_blank" rel="noopener noreferrer"
+            className="font-mono text-xs text-cyan hover:underline underline-offset-4 break-all">
+            {competitionId}
+          </a>
+        </VerifyRow>
+
+        <VerifyRow label="Submission Object" color="cyan">
+          <a href={submissionExplorerUrl} target="_blank" rel="noopener noreferrer"
+            className="font-mono text-xs text-cyan hover:underline underline-offset-4 break-all">
+            {submissionObjectId}
           </a>
         </VerifyRow>
 
