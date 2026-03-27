@@ -6,7 +6,8 @@ import CompetitionCard from '../components/CompetitionCard.js';
 export default function CompetitionDirectory() {
   const [competitions, setCompetitions] = useState<CompetitionSummary[]>([]);
   const [loading, setLoading] = useState(true);
-  const [hideJudging, setHideJudging] = useState(true);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'created' | 'judging' | 'completed'>('all');
 
   useEffect(() => {
     fetchJson<CompetitionSummary[]>('/competitions')
@@ -15,7 +16,12 @@ export default function CompetitionDirectory() {
       .finally(() => setLoading(false));
   }, []);
 
-  const filtered = competitions.filter((c) => !hideJudging || c.status !== 'judging');
+  const filtered = competitions.filter((c) => {
+    const matchesStatus = statusFilter === 'all' || c.status === statusFilter;
+    const haystack = `${c.name} ${c.creator} ${c.model}`.toLowerCase();
+    const matchesSearch = search.trim() === '' || haystack.includes(search.trim().toLowerCase());
+    return matchesStatus && matchesSearch;
+  });
 
   return (
     <div className="animate-fade-in-up">
@@ -27,25 +33,37 @@ export default function CompetitionDirectory() {
         </p>
       </div>
 
-      {/* Filter */}
-      <label className="mb-6 flex items-center gap-3 text-sm text-text-secondary cursor-pointer group">
+      <div className="mb-6 grid gap-3 md:grid-cols-[minmax(0,1fr),220px]">
+        <input
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search by competition, organizer, or model"
+          className="input-dark"
+        />
         <div className="relative">
-          <input
-            type="checkbox"
-            checked={hideJudging}
-            onChange={(e) => setHideJudging(e.target.checked)}
-            className="peer sr-only"
-          />
-          <div className="h-5 w-5 rounded-md border border-border bg-surface transition-colors peer-checked:border-cyan/30 peer-checked:bg-cyan-glow" />
-          <svg width="12" height="12" viewBox="0 0 12 12" fill="none"
-            className="absolute left-1 top-1 text-cyan opacity-0 peer-checked:opacity-100 transition-opacity">
-            <path d="M2 6l3 3 5-5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
+            className="input-dark appearance-none cursor-pointer pr-10"
+          >
+            <option value="all">All statuses</option>
+            <option value="created">Created</option>
+            <option value="judging">Judging</option>
+            <option value="completed">Completed</option>
+          </select>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"
+            className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-text-tertiary">
+            <path d="M4 6l4 4 4-4" strokeLinecap="round" strokeLinejoin="round"/>
           </svg>
         </div>
-        <span className="group-hover:text-text transition-colors">
-          Hide stuck "judging" competitions
-        </span>
-      </label>
+      </div>
+
+      {!loading && (
+        <p className="mb-6 text-xs font-mono text-text-tertiary">
+          Showing {filtered.length} of {competitions.length} competitions
+        </p>
+      )}
 
       {/* Content */}
       {loading ? (

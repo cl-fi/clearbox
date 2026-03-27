@@ -16,16 +16,36 @@ export default function CompetitionResults() {
   const [expandedRepo, setExpandedRepo] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
+  const loadCompetition = async (showSpinner = false) => {
     if (!id) return;
-    Promise.all([
-      fetchJson<CompetitionDetail>(`/competitions/${id}`),
-      fetchJson<VerifyData>(`/competitions/${id}/verify`).catch(() => null),
-    ])
-      .then(([detail, verify]) => { setComp(detail); setVerifyData(verify); })
-      .catch(console.error)
-      .finally(() => setLoading(false));
+    if (showSpinner) setLoading(true);
+    try {
+      const detail = await fetchJson<CompetitionDetail>(`/competitions/${id}`);
+      setComp(detail);
+      if (detail.status === 'completed') {
+        const verify = await fetchJson<VerifyData>(`/competitions/${id}/verify`).catch(() => null);
+        setVerifyData(verify);
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      if (showSpinner) setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadCompetition(true);
   }, [id]);
+
+  useEffect(() => {
+    if (!id || comp?.status !== 'judging') return;
+
+    const timer = window.setInterval(() => {
+      void loadCompetition(false);
+    }, 3000);
+
+    return () => window.clearInterval(timer);
+  }, [id, comp?.status]);
 
   if (loading) {
     return (
@@ -56,6 +76,10 @@ export default function CompetitionResults() {
   const truncatedCreator = comp.creator
     ? `${comp.creator.slice(0, 6)}...${comp.creator.slice(-4)}`
     : '';
+  const progress = comp.judgingProgress;
+  const activeRepoIndex = progress
+    ? Math.min(progress.completedRepos + (progress.step === 'completed' ? 0 : 1), progress.totalRepos)
+    : 0;
 
   return (
     <div className="animate-fade-in-up">
@@ -145,7 +169,15 @@ export default function CompetitionResults() {
             <>
               <div className="mx-auto mb-4 h-8 w-8 rounded-full border-2 border-cyan/30 border-t-cyan animate-spin" />
               <p className="font-display text-lg font-600 text-cyan mb-2">Judging in Progress</p>
-              <p className="text-sm text-text-tertiary">Refresh the page to check for updates.</p>
+              <p className="text-sm text-text-tertiary">
+                {progress?.message || 'Refresh the page to check for updates.'}
+              </p>
+              {progress && (
+                <p className="mt-2 text-xs font-mono text-text-tertiary">
+                  Repo {activeRepoIndex}/{progress.totalRepos}
+                  {progress.currentRepo ? ` · ${progress.currentRepo.replace('https://github.com/', '')}` : ''}
+                </p>
+              )}
             </>
           ) : (
             <>

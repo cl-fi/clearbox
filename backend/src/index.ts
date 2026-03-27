@@ -7,6 +7,7 @@ import {
   updateCompetition,
 } from './store.js';
 import type { SubmissionData } from './store.js';
+import type { JudgingProgress } from './store.js';
 import {
   initSui,
   submitResultOnChain,
@@ -18,6 +19,7 @@ app.use(cors());
 app.use(express.json());
 
 const JUDGING_SERVICE_URL = process.env.JUDGING_SERVICE_URL || 'http://localhost:3001';
+const BACKEND_URL = process.env.BACKEND_URL || `http://localhost:${process.env.PORT || 3000}`;
 const SUI_PRIVATE_KEY = process.env.SUI_PRIVATE_KEY || '';
 const PACKAGE_ID = process.env.PACKAGE_ID || '';
 
@@ -52,6 +54,15 @@ async function init(): Promise<void> {
   }
 }
 
+function buildJudgingProgress(
+  progress: Omit<JudgingProgress, 'updatedAt'>,
+): JudgingProgress {
+  return {
+    ...progress,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
 app.get('/api/enclave-pubkey', async (_req, res) => {
   try {
     const pubkeyRes = await fetch(`${JUDGING_SERVICE_URL}/public-key`);
@@ -78,7 +89,7 @@ app.post('/api/competitions', async (req, res) => {
 
     setCompetition(suiObjectId, {
       suiObjectId, name, prompt, promptHash, model, repos: [],
-      status: 'created', enclavePubkey, creator, results: [], txDigests: [],
+      status: 'created', enclavePubkey, creator, results: [], txDigests: [], judgingProgress: null,
     });
 
     res.json({ id: suiObjectId, name, status: 'created' });
@@ -112,6 +123,7 @@ app.get('/api/competitions', async (_req, res) => {
           creator: oc.creator,
           results: [],
           txDigests: [],
+          judgingProgress: null,
         });
       }
     }
@@ -121,7 +133,7 @@ app.get('/api/competitions', async (_req, res) => {
       .filter((c) => c.repos.length > 0 || c.results.length > 0 || c.status === 'created')
       .map((c) => ({
         id: c.suiObjectId, name: c.name, model: c.model, status: c.status,
-        repoCount: c.repos.length, creator: c.creator,
+        repoCount: c.repos.length, creator: c.creator, judgingMessage: c.judgingProgress?.message ?? null,
       }));
     res.json(all);
   } catch (err) {
@@ -131,7 +143,7 @@ app.get('/api/competitions', async (_req, res) => {
       .filter((c) => c.repos.length > 0 || c.results.length > 0 || c.status === 'created')
       .map((c) => ({
         id: c.suiObjectId, name: c.name, model: c.model, status: c.status,
-        repoCount: c.repos.length, creator: c.creator,
+        repoCount: c.repos.length, creator: c.creator, judgingMessage: c.judgingProgress?.message ?? null,
       }));
     res.json(all);
   }
@@ -157,6 +169,7 @@ app.get('/api/competitions/:id', async (req, res) => {
           creator: found.creator,
           results: [],
           txDigests: [],
+          judgingProgress: null,
         });
         comp = getCompetition(req.params.id)!;
       }
@@ -202,8 +215,8 @@ app.delete('/api/competitions/:id/repos', (req, res) => {
 });
 
 app.post('/api/competitions/:id/judge', async (req, res) => {
+  let comp = getCompetition(req.params.id);
   try {
-    const comp = getCompetition(req.params.id);
     if (!comp) { res.status(404).json({ error: 'Competition not found' }); return; }
 
     const { apiKey, model } = req.body as { apiKey: string; model: string };
@@ -213,7 +226,16 @@ app.post('/api/competitions/:id/judge', async (req, res) => {
       return;
     }
 
-    updateCompetition(comp.suiObjectId, { status: 'judging' });
+    updateCompetition(comp.suiObjectId, {
+      status: 'judging',
+      judgingProgress: buildJudgingProgress({
+        totalRepos: comp.repos.length,
+        completedRepos: 0,
+        currentRepo: comp.repos[0] ?? null,
+        step: 'queued',
+        message: `Queued ${comp.repos.length} repos for judging`,
+      }),
+    });
 
     const judgeRes = await fetch(`${JUDGING_SERVICE_URL}/judge`, {
       method: 'POST',
@@ -221,6 +243,7 @@ app.post('/api/competitions/:id/judge', async (req, res) => {
       body: JSON.stringify({
         prompt: comp.prompt, model: model || comp.model, repos: comp.repos,
         competitionId: comp.suiObjectId, apiKey,
+        callbackUrl: `${BACKEND_URL}/api/competitions/${comp.suiObjectId}/judging-progress`,
       }),
     });
 
@@ -236,7 +259,17 @@ app.post('/api/competitions/:id/judge', async (req, res) => {
     const submissions: SubmissionData[] = [];
     const txDigests: string[] = [];
 
-    for (const r of judgeData.results) {
+    for (const [index, r] of judgeData.results.entries()) {
+      updateCompetition(comp.suiObjectId, {
+        judgingProgress: buildJudgingProgress({
+          totalRepos: comp.repos.length,
+          completedRepos: index,
+          currentRepo: r.payload.repoUrl,
+          step: 'submitting_onchain',
+          message: `Submitting signed result ${index + 1}/${comp.repos.length} on-chain`,
+        }),
+      });
+
       const { txDigest, submissionId } = await submitResultOnChain(
         comp.suiObjectId, r.payload.repoUrl,
         r.payload.scores.map((s) => s.criterion),
@@ -251,12 +284,65 @@ app.post('/api/competitions/:id/judge', async (req, res) => {
       txDigests.push(txDigest);
     }
 
-    updateCompetition(comp.suiObjectId, { status: 'completed', results: submissions, txDigests });
+    updateCompetition(comp.suiObjectId, {
+      status: 'completed',
+      results: submissions,
+      txDigests,
+      judgingProgress: buildJudgingProgress({
+        totalRepos: comp.repos.length,
+        completedRepos: comp.repos.length,
+        currentRepo: null,
+        step: 'completed',
+        message: `Completed judging for ${comp.repos.length} repos`,
+      }),
+    });
     res.json({ status: 'completed', results: submissions });
   } catch (err) {
     console.error('Judge error:', err);
+    if (comp) {
+      updateCompetition(comp.suiObjectId, {
+        judgingProgress: buildJudgingProgress({
+          totalRepos: comp.repos.length,
+          completedRepos: comp.results.length,
+          currentRepo: null,
+          step: 'error',
+          message: `Judging failed: ${(err as Error).message}`,
+        }),
+      });
+    }
     res.status(500).json({ error: (err as Error).message });
   }
+});
+
+app.post('/api/competitions/:id/judging-progress', (req, res) => {
+  const comp = getCompetition(req.params.id);
+  if (!comp) { res.status(404).json({ error: 'Competition not found' }); return; }
+
+  const {
+    totalRepos,
+    completedRepos,
+    currentRepo,
+    step,
+    message,
+  } = req.body as {
+    totalRepos: number;
+    completedRepos: number;
+    currentRepo: string | null;
+    step: string;
+    message: string;
+  };
+
+  updateCompetition(comp.suiObjectId, {
+    judgingProgress: buildJudgingProgress({
+      totalRepos,
+      completedRepos,
+      currentRepo,
+      step,
+      message,
+    }),
+  });
+
+  res.json({ ok: true });
 });
 
 app.get('/api/competitions/:id/verify', async (req, res) => {
@@ -271,7 +357,7 @@ app.get('/api/competitions/:id/verify', async (req, res) => {
           suiObjectId: found.suiObjectId, name: found.name, prompt: '',
           promptHash: found.promptHash, model: found.model, repos: [],
           status: found.status, enclavePubkey: found.enclavePubkey,
-          creator: found.creator, results: [], txDigests: [],
+          creator: found.creator, results: [], txDigests: [], judgingProgress: null,
         });
         comp = getCompetition(req.params.id)!;
       }

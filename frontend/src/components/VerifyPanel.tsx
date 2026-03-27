@@ -1,4 +1,5 @@
-import { getSuiExplorerObjectUrl, getSuiExplorerTransactionUrl } from '../utils.js';
+import { useState } from 'react';
+import { copyText, getSuiExplorerObjectUrl, getSuiExplorerTransactionUrl } from '../utils.js';
 
 interface VerifyPanelProps {
   competitionId: string;
@@ -22,6 +23,19 @@ export default function VerifyPanel({
   const txExplorerUrl = getSuiExplorerTransactionUrl(txDigest);
   const competitionExplorerUrl = getSuiExplorerObjectUrl(competitionId);
   const submissionExplorerUrl = getSuiExplorerObjectUrl(submissionObjectId);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  const handleCopy = async (key: string, value: string) => {
+    try {
+      await copyText(value);
+      setCopiedKey(key);
+      window.setTimeout(() => {
+        setCopiedKey((current) => (current === key ? null : current));
+      }, 1500);
+    } catch (err) {
+      console.error('Copy failed', err);
+    }
+  };
 
   return (
     <div className="verify-glow mt-3 rounded-2xl border border-emerald/10 bg-surface/80 backdrop-blur-sm p-6">
@@ -36,21 +50,36 @@ export default function VerifyPanel({
 
       <div className="space-y-5">
         {/* Transaction */}
-        <VerifyRow label="Transaction" color="cyan">
+        <VerifyRow
+          label="Transaction"
+          color="cyan"
+          copyLabel={copiedKey === 'tx' ? 'Copied' : 'Copy'}
+          onCopy={() => handleCopy('tx', txDigest)}
+        >
           <a href={txExplorerUrl} target="_blank" rel="noopener noreferrer"
             className="font-mono text-xs text-cyan hover:underline underline-offset-4 break-all">
             {txDigest}
           </a>
         </VerifyRow>
 
-        <VerifyRow label="Competition Object" color="cyan">
+        <VerifyRow
+          label="Competition Object"
+          color="cyan"
+          copyLabel={copiedKey === 'competition' ? 'Copied' : 'Copy'}
+          onCopy={() => handleCopy('competition', competitionId)}
+        >
           <a href={competitionExplorerUrl} target="_blank" rel="noopener noreferrer"
             className="font-mono text-xs text-cyan hover:underline underline-offset-4 break-all">
             {competitionId}
           </a>
         </VerifyRow>
 
-        <VerifyRow label="Submission Object" color="cyan">
+        <VerifyRow
+          label="Submission Object"
+          color="cyan"
+          copyLabel={copiedKey === 'submission' ? 'Copied' : 'Copy'}
+          onCopy={() => handleCopy('submission', submissionObjectId)}
+        >
           <a href={submissionExplorerUrl} target="_blank" rel="noopener noreferrer"
             className="font-mono text-xs text-cyan hover:underline underline-offset-4 break-all">
             {submissionObjectId}
@@ -58,17 +87,32 @@ export default function VerifyPanel({
         </VerifyRow>
 
         {/* Prompt Hash */}
-        <VerifyRow label="Prompt Hash (SHA-256)" color="emerald">
+        <VerifyRow
+          label="Prompt Hash (SHA-256)"
+          color="emerald"
+          copyLabel={copiedKey === 'promptHash' ? 'Copied' : 'Copy'}
+          onCopy={() => handleCopy('promptHash', promptHash)}
+        >
           <code className="font-mono text-xs text-emerald break-all">{promptHash}</code>
         </VerifyRow>
 
         {/* Public Key */}
-        <VerifyRow label="Judging Service Public Key" color="amber">
+        <VerifyRow
+          label="Judging Service Public Key"
+          color="amber"
+          copyLabel={copiedKey === 'pubkey' ? 'Copied' : 'Copy'}
+          onCopy={() => handleCopy('pubkey', enclavePubkey)}
+        >
           <code className="font-mono text-xs text-amber break-all">{enclavePubkey}</code>
         </VerifyRow>
 
         {/* Signature */}
-        <VerifyRow label="Ed25519 Signature" color="cyan">
+        <VerifyRow
+          label="Ed25519 Signature"
+          color="cyan"
+          copyLabel={copiedKey === 'signature' ? 'Copied' : 'Copy'}
+          onCopy={() => handleCopy('signature', signature)}
+        >
           <code className="font-mono text-xs text-cyan-dim break-all">{signature}</code>
         </VerifyRow>
 
@@ -81,6 +125,15 @@ export default function VerifyPanel({
             </svg>
             Signed Payload (JSON)
           </summary>
+          <div className="mt-3 flex justify-end">
+            <button
+              type="button"
+              onClick={() => handleCopy('payload', payloadJson)}
+              className="rounded-lg border border-border px-3 py-1.5 text-xs font-mono text-text-secondary transition-colors hover:text-text hover:border-border-light"
+            >
+              {copiedKey === 'payload' ? 'Copied payload' : 'Copy payload'}
+            </button>
+          </div>
           <pre className="mt-3 overflow-x-auto rounded-xl bg-void p-4 text-xs font-mono text-text-secondary leading-relaxed border border-border">
             {JSON.stringify(JSON.parse(payloadJson), null, 2)}
           </pre>
@@ -100,16 +153,37 @@ export default function VerifyPanel({
   );
 }
 
-function VerifyRow({ label, color, children }: { label: string; color: string; children: React.ReactNode }) {
+function VerifyRow({
+  label,
+  color,
+  children,
+  onCopy,
+  copyLabel,
+}: {
+  label: string;
+  color: string;
+  children: React.ReactNode;
+  onCopy: () => void;
+  copyLabel: string;
+}) {
   return (
     <div className="rounded-xl bg-void/50 border border-border p-4">
-      <span className={`text-xs font-mono uppercase tracking-wider ${
-        color === 'cyan' ? 'text-cyan-dim' :
-        color === 'emerald' ? 'text-emerald-dim' :
-        'text-amber-dim'
-      }`}>
-        {label}
-      </span>
+      <div className="flex items-center justify-between gap-3">
+        <span className={`text-xs font-mono uppercase tracking-wider ${
+          color === 'cyan' ? 'text-cyan-dim' :
+          color === 'emerald' ? 'text-emerald-dim' :
+          'text-amber-dim'
+        }`}>
+          {label}
+        </span>
+        <button
+          type="button"
+          onClick={onCopy}
+          className="rounded-lg border border-border px-2.5 py-1 text-[11px] font-mono text-text-tertiary transition-colors hover:text-text-secondary hover:border-border-light"
+        >
+          {copyLabel}
+        </button>
+      </div>
       <div className="mt-2">{children}</div>
     </div>
   );

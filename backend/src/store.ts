@@ -14,6 +14,7 @@ export interface CompetitionData {
   creator: string;
   results: SubmissionData[];
   txDigests: string[];
+  judgingProgress: JudgingProgress | null;
 }
 
 export interface SubmissionData {
@@ -24,6 +25,15 @@ export interface SubmissionData {
   payloadJson: string;
   txDigest: string;
   suiObjectId: string;
+}
+
+export interface JudgingProgress {
+  totalRepos: number;
+  completedRepos: number;
+  currentRepo: string | null;
+  step: string;
+  message: string;
+  updatedAt: string;
 }
 
 const __dirname = dirname(fileURLToPath(import.meta.url));

@@ -37,16 +37,36 @@ export default function ManageCompetition() {
   const [expandedRepo, setExpandedRepo] = useState<string | null>(null);
   const [error, setError] = useState('');
 
-  useEffect(() => {
+  const loadCompetition = async (showSpinner = false) => {
     if (!id) return;
-    Promise.all([
-      fetchJson<CompetitionDetail>(`/competitions/${id}`),
-      fetchJson<VerifyData>(`/competitions/${id}/verify`).catch(() => null),
-    ])
-      .then(([detail, verify]) => { setComp(detail); setVerifyData(verify); })
-      .catch(console.error)
-      .finally(() => setLoading(false));
+    if (showSpinner) setLoading(true);
+    try {
+      const detail = await fetchJson<CompetitionDetail>(`/competitions/${id}`);
+      setComp(detail);
+      if (detail.status === 'completed') {
+        const verify = await fetchJson<VerifyData>(`/competitions/${id}/verify`).catch(() => null);
+        setVerifyData(verify);
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      if (showSpinner) setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadCompetition(true);
   }, [id]);
+
+  useEffect(() => {
+    if (!id || (comp?.status !== 'judging' && !judging)) return;
+
+    const timer = window.setInterval(() => {
+      void loadCompetition(false);
+    }, 2000);
+
+    return () => window.clearInterval(timer);
+  }, [id, comp?.status, judging]);
 
   const handleAddRepo = async () => {
     if (!id || !newRepo.trim()) return;
@@ -81,6 +101,19 @@ export default function ManageCompetition() {
     setJudging(true);
     setError('');
     try {
+      setComp((prev) => prev ? ({
+        ...prev,
+        status: 'judging',
+        judgingProgress: {
+          totalRepos: prev.repos.length,
+          completedRepos: 0,
+          currentRepo: prev.repos[0] ?? null,
+          step: 'queued',
+          message: `Queued ${prev.repos.length} repos for judging`,
+          updatedAt: new Date().toISOString(),
+        },
+      }) : prev);
+
       const tx1 = new Transaction();
       tx1.moveCall({
         target: `${PACKAGE_ID}::clearbox::update_status`,
@@ -101,14 +134,10 @@ export default function ManageCompetition() {
       const digest2 = (result2 as { digest: string }).digest;
       await withRetry(() => suiClient.waitForTransaction({ digest: digest2 }));
 
-      const [detail, verify] = await Promise.all([
-        fetchJson<CompetitionDetail>(`/competitions/${id}`),
-        fetchJson<VerifyData>(`/competitions/${id}/verify`).catch(() => null),
-      ]);
-      setComp(detail);
-      setVerifyData(verify);
+      await loadCompetition(false);
     } catch (err) {
       setError((err as Error).message);
+      await loadCompetition(false);
     } finally {
       setJudging(false);
     }
@@ -144,6 +173,13 @@ export default function ManageCompetition() {
     completed: { class: 'badge-completed', label: 'Completed' },
   };
   const status = statusConfig[comp.status] ?? { class: 'badge-created', label: comp.status };
+  const progress = comp.judgingProgress;
+  const judgingPercent = progress && progress.totalRepos > 0
+    ? Math.min(100, Math.round((progress.completedRepos / progress.totalRepos) * 100))
+    : 0;
+  const activeRepoIndex = progress
+    ? Math.min(progress.completedRepos + (progress.step === 'completed' ? 0 : 1), progress.totalRepos)
+    : 0;
 
   return (
     <div className="animate-fade-in-up mx-auto max-w-3xl">
@@ -284,11 +320,27 @@ export default function ManageCompetition() {
 
       {/* Judging in progress */}
       {isJudging && (
-        <div className="glass-card mb-6 p-8 text-center" style={{ borderColor: 'rgba(0, 229, 255, 0.1)' }}>
-          <div className="mx-auto mb-4 h-8 w-8 rounded-full border-2 border-cyan/30 border-t-cyan animate-spin" />
-          <p className="text-sm text-cyan font-body">
-            AI judging in progress. Scores are being signed and submitted on-chain...
-          </p>
+        <div className="glass-card mb-6 p-8" style={{ borderColor: 'rgba(0, 229, 255, 0.1)' }}>
+          <div className="mb-4 flex items-center gap-3">
+            <div className="h-8 w-8 rounded-full border-2 border-cyan/30 border-t-cyan animate-spin" />
+            <div>
+              <p className="text-sm font-body text-cyan">
+                {progress?.message || 'AI judging in progress. Scores are being signed and submitted on-chain...'}
+              </p>
+              {progress && (
+                <p className="mt-1 text-xs font-mono text-text-tertiary">
+                  Repo {activeRepoIndex}/{progress.totalRepos}
+                  {progress.currentRepo ? ` · ${progress.currentRepo.replace('https://github.com/', '')}` : ''}
+                </p>
+              )}
+            </div>
+          </div>
+          <div className="score-bar">
+            <div
+              className="score-bar-fill bg-gradient-to-r from-cyan-dim to-cyan"
+              style={{ '--score-width': `${judgingPercent}%` } as React.CSSProperties}
+            />
+          </div>
         </div>
       )}
 

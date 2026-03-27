@@ -42,6 +42,16 @@ export interface CompetitionSummary {
   status: string;
   repoCount: number;
   creator: string;
+  judgingMessage?: string | null;
+}
+
+export interface JudgingProgress {
+  totalRepos: number;
+  completedRepos: number;
+  currentRepo: string | null;
+  step: string;
+  message: string;
+  updatedAt: string;
 }
 
 export interface CompetitionDetail {
@@ -54,6 +64,7 @@ export interface CompetitionDetail {
   status: string;
   enclavePubkey: string;
   creator: string;
+  judgingProgress: JudgingProgress | null;
   results: {
     repoUrl: string;
     scores: { criterion: string; score: number; comment: string }[];

@@ -37,6 +37,11 @@ export default function CompetitionCard({ comp, linkPrefix, showCreator }: Compe
             <span className="text-text-tertiary">&#183;</span>
             <span>{comp.repoCount} {comp.repoCount === 1 ? 'submission' : 'submissions'}</span>
           </div>
+          {comp.status === 'judging' && comp.judgingMessage && (
+            <p className="mt-3 text-xs font-mono text-cyan-dim">
+              {comp.judgingMessage}
+            </p>
+          )}
         </div>
         <span className={`shrink-0 rounded-full px-3 py-1 text-xs font-mono font-500 ${status.class}`}>
           {status.label}
